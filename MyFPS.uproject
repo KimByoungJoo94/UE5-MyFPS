@@ -7,12 +7,7 @@
 		{
 			"Name": "MyFPS",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"AdditionalDependencies": [
-				"Engine",
-				"AIModule",
-				"UMG"
-			]
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
@@ -24,19 +19,11 @@
 			]
 		},
 		{
-			"Name": "StateTree",
-			"Enabled": true
-		},
-		{
-			"Name": "GameplayStateTree",
+			"Name": "AllToolsets",
 			"Enabled": true
 		},
 		{
 			"Name": "ModelContextProtocol",
-			"Enabled": true
-		},
-		{
-			"Name": "AllToolsets",
 			"Enabled": true
 		}
 	]

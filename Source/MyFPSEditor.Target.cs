@@ -5,7 +5,7 @@ using System.Collections.Generic;
 
 public class MyFPSEditorTarget : TargetRules
 {
-	public MyFPSEditorTarget(TargetInfo Target) : base(Target)
+	public MyFPSEditorTarget( TargetInfo Target) : base(Target)
 	{
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V7;
