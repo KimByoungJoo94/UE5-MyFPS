@@ -1,6 +1,10 @@
 # Visual Studio 2015 user specific files
 .vs/
 
+# Local Codex workspace files
+/.codex/
+/AGENTS.md
+
 # Compiled Object files
 *.slo
 *.lo

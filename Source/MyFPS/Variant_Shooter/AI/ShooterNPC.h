@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MyFPSCharacter.h"
+#include "Characters/MyCharacter.h"
 #include "ShooterWeaponHolder.h"
 #include "ShooterNPC.generated.h"
 
@@ -17,7 +17,7 @@ class AShooterWeapon;
  *  Holds and manages a weapon
  */
 UCLASS(abstract)
-class MYFPS_API AShooterNPC : public AMyFPSCharacter, public IShooterWeaponHolder
+class MYFPS_API AShooterNPC : public AMyCharacter, public IShooterWeaponHolder
 {
 	GENERATED_BODY()
 

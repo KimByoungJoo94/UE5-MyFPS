@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MyFPSCharacter.h"
+#include "Characters/MyCharacter.h"
 #include "ShooterWeaponHolder.h"
 #include "ShooterCharacter.generated.h"
 
@@ -21,7 +21,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDamagedDelegate, float, LifePercent
  *  Manages health and death
  */
 UCLASS(abstract)
-class MYFPS_API AShooterCharacter : public AMyFPSCharacter, public IShooterWeaponHolder
+class MYFPS_API AShooterCharacter : public AMyCharacter, public IShooterWeaponHolder
 {
 	GENERATED_BODY()
 	

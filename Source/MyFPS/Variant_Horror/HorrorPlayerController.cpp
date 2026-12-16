@@ -5,7 +5,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
-#include "MyFPSCameraManager.h"
+#include "Camera/MyFPSCameraManager.h"
 #include "HorrorCharacter.h"
 #include "HorrorUI.h"
 #include "MyFPS.h"

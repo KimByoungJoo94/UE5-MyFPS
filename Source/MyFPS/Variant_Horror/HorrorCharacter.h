@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "MyFPSCharacter.h"
+#include "Characters/MyCharacter.h"
 #include "HorrorCharacter.generated.h"
 
 class USpotLightComponent;
@@ -17,7 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FSprintStateChangedDelegate, bool, b
  *  Provides stamina-based sprinting
  */
 UCLASS(abstract)
-class MYFPS_API AHorrorCharacter : public AMyFPSCharacter
+class MYFPS_API AHorrorCharacter : public AMyCharacter
 {
 	GENERATED_BODY()
 
