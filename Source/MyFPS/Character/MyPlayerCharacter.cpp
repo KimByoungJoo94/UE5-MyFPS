@@ -1,11 +1,13 @@
 ﻿#include "MyPlayerCharacter.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
-#include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
@@ -13,79 +15,132 @@
 
 AMyPlayerCharacter::AMyPlayerCharacter()
 {
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-	CameraBoom->SetupAttachment(GetRootComponent());
-	CameraBoom->TargetArmLength = 360.0f;
-	CameraBoom->TargetOffset = FVector(0.0f, 0.0f, 55.0f);
-	CameraBoom->bUsePawnControlRotation = true;
-
-	PlayerCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("PlayerCamera"));
-	PlayerCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
+	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraComponent"));
+	CameraComponent->SetupAttachment(GetMesh(), FName(TEXT("head")));
+	CameraComponent->SetRelativeLocation(FVector(-2.8f, 5.89f, 0.0f));
+	CameraComponent->SetFieldOfView(70.0f);
+	CameraComponent->bUsePawnControlRotation = true;
 }
 
 void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
-
-	UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent);
-	APlayerController* PlayerController = GetController<APlayerController>();
-	if (EnhancedInputComponent == nullptr || PlayerController == nullptr)
-	{
-		return;
+	
+	if (APlayerController* PlayerController = GetController<APlayerController>())
+	{	
+		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
+		{
+			InputSubsystem->AddMappingContext(DefaultMappingContext, 0);
+			InputSubsystem->AddMappingContext(MouseLookMappingContext, 0);
+		}
 	}
-
-	UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(
-		PlayerController->GetLocalPlayer());
-	if (InputSubsystem == nullptr)
+	
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		return;
-	}
-
-	if (DefaultMappingContext)
-	{
-		InputSubsystem->AddMappingContext(DefaultMappingContext, 0);
-	}
-
-	if (MouseLookMappingContext)
-	{
-		InputSubsystem->AddMappingContext(MouseLookMappingContext, 0);
-	}
-
-	if (MoveAction)
-	{
-		EnhancedInputComponent->BindAction(MoveAction.Get(), ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
-	}
-
-	if (LookAction)
-	{
-		EnhancedInputComponent->BindAction(LookAction.Get(), ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
-	}
-
-	if (MouseLookAction)
-	{
-		EnhancedInputComponent->BindAction(MouseLookAction.Get(), ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
-	}
-
-	if (JumpAction)
-	{
-		EnhancedInputComponent->BindAction(JumpAction.Get(), ETriggerEvent::Started, this, &ACharacter::Jump);
-		EnhancedInputComponent->BindAction(JumpAction.Get(), ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-		EnhancedInputComponent->BindAction(JumpAction.Get(), ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
+		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
+		EnhancedInputComponent->BindAction(PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartOrQueueUnarmedAttack);
 	}
 }
 
 void AMyPlayerCharacter::MoveInput(const FInputActionValue& InValue)
 {
-	const FVector2D MoveAxis = InValue.Get<FVector2D>();
+	const FVector2D& MoveAxis = InValue.Get<FVector2D>();
 	const FRotator ControlYaw(0.0f, GetControlRotation().Yaw, 0.0f);
 	const FRotationMatrix ControlRotationMatrix(ControlYaw);
+
 	AddMovementInput(ControlRotationMatrix.GetUnitAxis(EAxis::X), MoveAxis.Y);
 	AddMovementInput(ControlRotationMatrix.GetUnitAxis(EAxis::Y), MoveAxis.X);
 }
 
 void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 {
-	const FVector2D LookAxis = InValue.Get<FVector2D>();
+	const FVector2D& LookAxis = InValue.Get<FVector2D>();
+
 	AddControllerYawInput(LookAxis.X);
 	AddControllerPitchInput(LookAxis.Y);
+}
+
+void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
+{
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (UnarmedAttackMontage == nullptr || AnimInstance == nullptr)
+	{
+		return;
+	}
+
+	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(UnarmedAttackMontage);
+	if (MontageInstance == nullptr)
+	{
+		BufferedUnarmedAttackSectionName = NAME_None;
+		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
+		
+		const FName& FirstUnarmedAttackSectionName(TEXT("Attack_01"));
+		if (UnarmedAttackMontage->IsValidSectionName(FirstUnarmedAttackSectionName))
+		{
+			PlayAnimMontage(UnarmedAttackMontage, 1.0f, FirstUnarmedAttackSectionName);
+		}
+
+		return;
+	}
+
+	const FName& CurrentSectionName = MontageInstance->GetCurrentSection();
+	if (GetNextUnarmedAttackSectionName(CurrentSectionName).IsNone() == false)
+	{
+		BufferedUnarmedAttackSectionName = CurrentSectionName;
+		BufferedUnarmedAttackMontageInstanceID = MontageInstance->GetInstanceID();
+	}
+}
+
+void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID)
+{
+	if (UnarmedAttackMontage == nullptr ||
+		InAnimation != UnarmedAttackMontage ||
+		BufferedUnarmedAttackMontageInstanceID != InMontageInstanceID ||
+		BufferedUnarmedAttackSectionName.IsNone())
+	{
+		return;
+	}
+
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (AnimInstance == nullptr)
+	{
+		return;
+	}
+
+	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(UnarmedAttackMontage);
+	if (MontageInstance == nullptr || 
+		MontageInstance->GetInstanceID() != InMontageInstanceID || 
+		MontageInstance->GetCurrentSection() != BufferedUnarmedAttackSectionName)
+	{
+		return;
+	}
+
+	const FName NextSectionName = GetNextUnarmedAttackSectionName(BufferedUnarmedAttackSectionName);
+	BufferedUnarmedAttackSectionName = NAME_None;
+	BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
+
+	if (UnarmedAttackMontage->IsValidSectionName(NextSectionName))
+	{
+		AnimInstance->Montage_JumpToSection(NextSectionName, UnarmedAttackMontage);
+	}
+}
+
+FName AMyPlayerCharacter::GetNextUnarmedAttackSectionName(FName InCurrentSectionName)
+{
+	if (InCurrentSectionName.IsEqual(TEXT("Attack_01")))
+	{
+		return FName(TEXT("Attack_02"));
+	}
+
+	if (InCurrentSectionName.IsEqual(TEXT("Attack_02")))
+	{
+		return FName(TEXT("Attack_03"));
+	}
+
+	return NAME_None;
 }
