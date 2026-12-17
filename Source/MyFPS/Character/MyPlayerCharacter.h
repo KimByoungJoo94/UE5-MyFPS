@@ -1,8 +1,10 @@
 ﻿#pragma once
 
+#include "AbilitySystemInterface.h"
 #include "MyCharacter.h"
 #include "MyPlayerCharacter.generated.h"
 
+class UAbilitySystemComponent;
 class UAnimMontage;
 class UAnimSequenceBase;
 class UCameraComponent;
@@ -12,17 +14,26 @@ class UInputMappingContext;
 struct FInputActionValue;
 
 UCLASS()
-class MYFPS_API AMyPlayerCharacter : public AMyCharacter
+class MYFPS_API AMyPlayerCharacter : public AMyCharacter, public IAbilitySystemInterface
 {
 	GENERATED_BODY()
 
 public:
 	AMyPlayerCharacter();
 
+	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+
 	void TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID);
 
 protected:
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+	virtual void OnRep_PlayerState() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	void InitializeAbilitySystem();
+	void UninitializeAbilitySystem();
 
 private:
 	void MoveInput(const FInputActionValue& InValue);
@@ -31,6 +42,8 @@ private:
 	static FName GetNextUnarmedAttackSectionName(FName InCurrentSectionName);
 
 private:
+	TWeakObjectPtr<UAbilitySystemComponent> InitializedAbilitySystemComponent;
+
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UCameraComponent> CameraComponent;
 

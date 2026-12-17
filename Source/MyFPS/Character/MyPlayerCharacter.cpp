@@ -1,5 +1,6 @@
 ﻿#include "MyPlayerCharacter.h"
 
+#include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
@@ -13,6 +14,8 @@
 #include "InputMappingContext.h"
 #include "Math/RotationMatrix.h"
 
+#include "Player/MyPlayerState.h"
+
 AMyPlayerCharacter::AMyPlayerCharacter()
 {
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraComponent"));
@@ -20,6 +23,39 @@ AMyPlayerCharacter::AMyPlayerCharacter()
 	CameraComponent->SetRelativeLocation(FVector(-2.8f, 5.89f, 0.0f));
 	CameraComponent->SetFieldOfView(70.0f);
 	CameraComponent->bUsePawnControlRotation = true;
+}
+
+UAbilitySystemComponent* AMyPlayerCharacter::GetAbilitySystemComponent() const
+{
+	return InitializedAbilitySystemComponent.Get();
+}
+
+void AMyPlayerCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+	
+	InitializeAbilitySystem();
+}
+
+void AMyPlayerCharacter::UnPossessed()
+{
+	UninitializeAbilitySystem();
+
+	Super::UnPossessed();
+}
+
+void AMyPlayerCharacter::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+
+	InitializeAbilitySystem();
+}
+
+void AMyPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UninitializeAbilitySystem();
+
+	Super::EndPlay(EndPlayReason);
 }
 
 void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -45,6 +81,35 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
 		EnhancedInputComponent->BindAction(PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartOrQueueUnarmedAttack);
 	}
+}
+
+void AMyPlayerCharacter::InitializeAbilitySystem()
+{
+	AMyPlayerState* MyPlayerState = GetPlayerState<AMyPlayerState>();
+	UAbilitySystemComponent* AbilitySystemComponent = MyPlayerState ? MyPlayerState->GetAbilitySystemComponent() : nullptr;
+	if (InitializedAbilitySystemComponent.Get() != AbilitySystemComponent)
+	{
+		UninitializeAbilitySystem();
+	}
+
+	if (AbilitySystemComponent)
+	{
+		InitializedAbilitySystemComponent = AbilitySystemComponent;
+		AbilitySystemComponent->InitAbilityActorInfo(MyPlayerState, this);
+	}
+}
+
+void AMyPlayerCharacter::UninitializeAbilitySystem()
+{
+	if (UAbilitySystemComponent* AbilitySystemComponent = InitializedAbilitySystemComponent.Get())
+	{
+		if (AbilitySystemComponent->GetAvatarActor() == this)
+		{
+			AbilitySystemComponent->SetAvatarActor(nullptr);
+		}
+	}
+
+	InitializedAbilitySystemComponent.Reset();
 }
 
 void AMyPlayerCharacter::MoveInput(const FInputActionValue& InValue)
