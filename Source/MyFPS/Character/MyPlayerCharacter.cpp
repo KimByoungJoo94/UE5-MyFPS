@@ -1,5 +1,7 @@
 ﻿#include "MyPlayerCharacter.h"
 
+#include "Abilities/GameplayAbilityTypes.h"
+#include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -13,21 +15,104 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "Math/RotationMatrix.h"
+#include "UObject/UnrealType.h"
 
+#include "Ability/MyEquipAbility.h"
+#include "Common/MyGameplayTags.h"
+#include "Component/MyEquipmentComponent.h"
+#include "Item/MyFieldItem.h"
 #include "Player/MyPlayerState.h"
 
 AMyPlayerCharacter::AMyPlayerCharacter()
 {
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraComponent"));
 	CameraComponent->SetupAttachment(GetMesh(), FName(TEXT("head")));
-	CameraComponent->SetRelativeLocation(FVector(-2.8f, 5.89f, 0.0f));
-	CameraComponent->SetFieldOfView(70.0f);
+	CameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
+	CameraComponent->SetRelativeScale3D(FVector::OneVector);
+	CameraComponent->SetAbsolute(false, false, false);
+	CameraComponent->SetMobility(EComponentMobility::Movable);
+	CameraComponent->SetAutoActivate(true);
+	CameraComponent->SetVisibility(true);
+	CameraComponent->SetHiddenInGame(false);
 	CameraComponent->bUsePawnControlRotation = true;
+	CameraComponent->bLockToHmd = true;
+
+	CameraComponent->SetProjectionMode(ECameraProjectionMode::Perspective);
+	CameraComponent->SetFieldOfView(90.0f);
+	CameraComponent->SetEnableFirstPersonFieldOfView(true);
+	CameraComponent->SetFirstPersonFieldOfView(70.0f);
+	CameraComponent->SetEnableFirstPersonScale(true);
+	CameraComponent->SetFirstPersonScale(0.6f);
+	CameraComponent->SetAspectRatio(1.777778f);
+	CameraComponent->SetConstraintAspectRatio(false);
+	CameraComponent->SetAspectRatioAxisConstraint(EAspectRatioAxisConstraint::AspectRatio_MaintainXFOV);
+	CameraComponent->bOverrideAspectRatioAxisConstraint = false;
+	CameraComponent->SetUseFieldOfViewForLOD(true);
+	CameraComponent->SetOverscan(0.0f);
+	CameraComponent->SetAsymmetricOverscan(FVector4f::Zero());
+	CameraComponent->SetScaleResolutionWithOverscan(false);
+	CameraComponent->SetCropOverscan(false);
+
+	CameraComponent->SetOrthoWidth(1536.0f);
+	CameraComponent->SetAutoCalculateOrthoPlanes(true);
+	CameraComponent->SetAutoPlaneShift(0.0f);
+	CameraComponent->SetOrthoNearClipPlane(-768.0f);
+	CameraComponent->SetOrthoFarClipPlane(2097152.0f);
+	CameraComponent->SetUpdateOrthoPlanes(true);
+	CameraComponent->SetUseCameraHeightAsViewTarget(true);
+	CameraComponent->SetPostProcessBlendWeight(1.0f);
+	CameraComponent->PostProcessSettings = FPostProcessSettings();
+
+#if WITH_EDITORONLY_DATA
+	CameraComponent->bDrawFrustumAllowed = true;
+	CameraComponent->bCameraMeshHiddenInGame = true;
+#endif
+
+	EquipmentComponent = CreateDefaultSubobject<UMyEquipmentComponent>(TEXT("EquipmentComponent"));
 }
 
-UAbilitySystemComponent* AMyPlayerCharacter::GetAbilitySystemComponent() const
+void AMyPlayerCharacter::BeginPlay()
 {
-	return InitializedAbilitySystemComponent.Get();
+	Super::BeginPlay();
+
+	EquipmentComponent->OnEquippedWeaponChanged.AddUObject(this, &ThisClass::RefreshEquipmentAnimation);
+	GetMesh()->OnAnimInitialized.AddDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+	RefreshEquipmentAnimation();
+}
+
+void AMyPlayerCharacter::RefreshEquipmentAnimation()
+{
+	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
+	if (AnimInstance == nullptr)
+	{
+		return;
+	}
+
+	static const FName UseEquippedLocomotionPropertyName(TEXT("UseEquippedLocomotion"));
+	if (const FBoolProperty* UseEquippedLocomotionProperty = FindFProperty<FBoolProperty>(
+			AnimInstance->GetClass(), UseEquippedLocomotionPropertyName))
+	{
+		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(AnimInstance, EquipmentComponent->GetEquippedWeapon() != nullptr);
+	}
+}
+
+void AMyPlayerCharacter::RequestEquipItem(AMyFieldItem* InFieldItem)
+{
+	UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
+	if (HasAuthority() == false ||
+		IsValid(InFieldItem) == false ||
+		AbilitySystemComponent == nullptr ||
+		AbilitySystemComponent->GetAvatarActor() != this)
+	{
+		return;
+	}
+
+	FGameplayEventData EventData;
+	EventData.EventTag = MyGameplayTags::Event_Equipment_Equip;
+	EventData.Instigator = this;
+	EventData.Target = this;
+	EventData.TargetData = UAbilitySystemBlueprintLibrary::AbilityTargetDataFromActor(InFieldItem);
+	AbilitySystemComponent->HandleGameplayEvent(EventData.EventTag, &EventData);
 }
 
 void AMyPlayerCharacter::PossessedBy(AController* NewController)
@@ -96,6 +181,11 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 	{
 		InitializedAbilitySystemComponent = AbilitySystemComponent;
 		AbilitySystemComponent->InitAbilityActorInfo(MyPlayerState, this);
+
+		if (HasAuthority() && AbilitySystemComponent->FindAbilitySpecFromClass(UMyEquipAbility::StaticClass()) == nullptr)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyEquipAbility::StaticClass(), 1));
+		}
 	}
 }
 

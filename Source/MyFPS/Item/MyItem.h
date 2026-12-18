@@ -20,7 +20,4 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "MyFPS")
 	TObjectPtr<UStaticMeshComponent> ItemMeshComponent;
-
-	UPROPERTY(EditDefaultsOnly, Category = "MyFPS")
-	FName EquipSocketName = FName(TEXT("hand_r"));
 };

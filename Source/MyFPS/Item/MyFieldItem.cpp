@@ -1,12 +1,19 @@
 #include "Item/MyFieldItem.h"
+
 #include "Components/BoxComponent.h"
-#include "Character/MyPlayerCharacter.h"
+
+#include "Interface/MyEquipInterface.h"
+#include "Weapon/MyWeapon.h"
 
 AMyFieldItem::AMyFieldItem()
 {
+	bReplicates = true;
+	WeaponClass = AMyWeapon::StaticClass();
+
 	InteractionBoxComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBoxComponent"));
 	InteractionBoxComponent->SetupAttachment(RootSceneComponent);
 	InteractionBoxComponent->InitBoxExtent(FVector(50.0f));
+	InteractionBoxComponent->SetRelativeLocation(FVector(0.f, 0.f, 25.f));
 	InteractionBoxComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractionBoxComponent->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionBoxComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -15,22 +22,15 @@ AMyFieldItem::AMyFieldItem()
 	InteractionBoxComponent->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OnInteractionBoxBeginOverlap);
 }
 
-void AMyFieldItem::OnInteractionBoxBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+void AMyFieldItem::OnInteractionBoxBeginOverlap(UPrimitiveComponent* InOverlappedComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComponent, int32 InOtherBodyIndex, bool InFromSweep, const FHitResult& InSweepResult)
 {
-	const AMyPlayerCharacter* PlayerCharacter = Cast<AMyPlayerCharacter>(OtherActor);
-	if (PlayerCharacter == nullptr || GetAttachParentActor())
+	if (HasAuthority() == false)
 	{
 		return;
 	}
 
-	USkeletalMeshComponent* PlayerMeshComponent = PlayerCharacter->GetMesh();
-	if (PlayerMeshComponent == nullptr || PlayerMeshComponent->DoesSocketExist(EquipSocketName) == false)
+	if (IMyEquipInterface* EquipTarget = Cast<IMyEquipInterface>(InOtherActor))
 	{
-		return;
-	}
-
-	if (AttachToComponent(PlayerMeshComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, EquipSocketName))
-	{
-		InteractionBoxComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		EquipTarget->RequestEquipItem(this);
 	}
 }
