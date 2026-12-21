@@ -1,36 +1,129 @@
 #include "Item/MyFieldItem.h"
 
 #include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
 
-#include "Interface/MyEquipInterface.h"
-#include "Weapon/MyWeapon.h"
+#include "Component/MyInventoryComponent.h"
+#include "Data/DataTable/MyItemTableRowData.h"
+#include "Subsystem/MyGameDataSubsystem.h"
+
+#define LOCTEXT_NAMESPACE "MyFieldItem"
 
 AMyFieldItem::AMyFieldItem()
 {
 	bReplicates = true;
-	WeaponClass = AMyWeapon::StaticClass();
 
 	InteractionBoxComponent = CreateDefaultSubobject<UBoxComponent>(TEXT("InteractionBoxComponent"));
 	InteractionBoxComponent->SetupAttachment(RootSceneComponent);
-	InteractionBoxComponent->InitBoxExtent(FVector(50.0f));
-	InteractionBoxComponent->SetRelativeLocation(FVector(0.f, 0.f, 25.f));
+	InteractionBoxComponent->InitBoxExtent(FVector(60.0f, 60.0f, 50.0f));
+	InteractionBoxComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f));
 	InteractionBoxComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	InteractionBoxComponent->SetCollisionObjectType(ECC_WorldDynamic);
 	InteractionBoxComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBoxComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	InteractionBoxComponent->SetGenerateOverlapEvents(true);
-	InteractionBoxComponent->OnComponentBeginOverlap.AddDynamic(this, &ThisClass::OnInteractionBoxBeginOverlap);
+
+	static const ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultPistolMeshAsset(
+		TEXT("/Game/Weapons/Pistol/Meshes/SM_Pistol.SM_Pistol"));
+	if (DefaultPistolMeshAsset.Succeeded() && ItemMeshComponent)
+	{
+		ItemMeshComponent->SetStaticMesh(DefaultPistolMeshAsset.Object);
+	}
 }
 
-void AMyFieldItem::OnInteractionBoxBeginOverlap(UPrimitiveComponent* InOverlappedComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComponent, int32 InOtherBodyIndex, bool InFromSweep, const FHitResult& InSweepResult)
+void AMyFieldItem::OnConstruction(const FTransform& Transform)
 {
-	if (HasAuthority() == false)
+	Super::OnConstruction(Transform);
+
+	RefreshItemVisual();
+}
+
+FText AMyFieldItem::GetInteractionPromptText() const
+{
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName);
+	const FText EffectiveName = (ItemRowData && ItemRowData->DisplayName.IsEmpty() == false)
+		? ItemRowData->DisplayName
+		: FText::FromName(ItemRowName);
+
+	if (ItemCount > 1)
+	{
+		return FText::Format(
+			LOCTEXT("InteractionPromptStackFormat", "[E] Pick Up {0} x{1}"),
+			EffectiveName,
+			FText::AsNumber(ItemCount));
+	}
+
+	return FText::Format(LOCTEXT("InteractionPromptSingleFormat", "[E] Pick Up {0}"), EffectiveName);
+}
+
+bool AMyFieldItem::CanInteract(const AActor* InInteractor) const
+{
+	if (bIsConsumed || IsActorBeingDestroyed() || IsValid(InInteractor) == false ||
+		ItemRowName.IsNone() || ItemCount <= 0 || InteractionBoxComponent == nullptr)
+	{
+		return false;
+	}
+
+	if (InteractionBoxComponent->IsOverlappingActor(InInteractor) == false)
+	{
+		return false;
+	}
+
+	if (UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName) == nullptr)
+	{
+		return false;
+	}
+
+	return InInteractor->FindComponentByClass<UMyInventoryComponent>() != nullptr;
+}
+
+void AMyFieldItem::DoInteraction(AActor* InInteractor)
+{
+	if (HasAuthority() == false || CanInteract(InInteractor) == false)
 	{
 		return;
 	}
 
-	if (IMyEquipInterface* EquipTarget = Cast<IMyEquipInterface>(InOtherActor))
+	UMyInventoryComponent* InventoryComponent = InInteractor->FindComponentByClass<UMyInventoryComponent>();
+	if (InventoryComponent == nullptr)
 	{
-		EquipTarget->RequestEquipItem(this);
+		return;
 	}
+
+	bIsConsumed = true;
+	if (InventoryComponent->AddItem(ItemRowName, ItemCount) != INDEX_NONE)
+	{
+		Destroy();
+		return;
+	}
+
+	bIsConsumed = false;
 }
+
+void AMyFieldItem::RefreshItemVisual()
+{
+	if (ItemMeshComponent == nullptr || ItemRowName.IsNone())
+	{
+		return;
+	}
+
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName);
+	if (ItemRowData == nullptr)
+	{
+		return;
+	}
+
+	if (ItemRowData->FieldMesh.IsNull() == false)
+	{
+		if (UStaticMesh* LoadedMesh = ItemRowData->FieldMesh.LoadSynchronous())
+		{
+			ItemMeshComponent->SetStaticMesh(LoadedMesh);
+		}
+	}
+
+	ItemMeshComponent->SetRelativeScale3D(ItemRowData->FieldMeshScale);
+}
+
+#undef LOCTEXT_NAMESPACE

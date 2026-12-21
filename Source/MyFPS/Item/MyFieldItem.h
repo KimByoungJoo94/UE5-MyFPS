@@ -1,35 +1,42 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Interface/MyInteractionInterface.h"
 #include "Item/MyItem.h"
 #include "MyFieldItem.generated.h"
 
-class AMyWeapon;
+class AActor;
 class UBoxComponent;
-class UPrimitiveComponent;
-struct FHitResult;
 
 UCLASS()
-class MYFPS_API AMyFieldItem : public AMyItem
+class MYFPS_API AMyFieldItem : public AMyItem, public IMyInteractionInterface
 {
 	GENERATED_BODY()
 
 public:
 	AMyFieldItem();
 
-	TSubclassOf<AMyWeapon> GetWeaponClass() const
-	{
-		return WeaponClass;
-	}
+	FName GetItemRowName() const { return ItemRowName; }
+	int32 GetItemCount() const { return ItemCount; }
+	FText GetInteractionPromptText() const;
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual bool CanInteract(const AActor* InInteractor) const;
+	virtual void DoInteraction(AActor* InInteractor) override;
 
 private:
-	UFUNCTION()
-	void OnInteractionBoxBeginOverlap(UPrimitiveComponent* InOverlappedComponent, AActor* InOtherActor, UPrimitiveComponent* InOtherComponent, int32 InOtherBodyIndex, bool InFromSweep, const FHitResult& InSweepResult);
+	void RefreshItemVisual();
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Item")
 	TObjectPtr<UBoxComponent> InteractionBoxComponent;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Item")
-	TSubclassOf<AMyWeapon> WeaponClass;
+	UPROPERTY(EditAnywhere, Category = "Item")
+	FName ItemRowName = FName(TEXT("Pistol"));
+
+	UPROPERTY(EditAnywhere, Category = "Item", meta = (ClampMin = "1"))
+	int32 ItemCount = 1;
+
+private:
+	bool bIsConsumed = false;
 };

@@ -1,75 +1,226 @@
-#include "MyEquipmentComponent.h"
+#include "Component/MyEquipmentComponent.h"
 
+#include "Abilities/GameplayAbilityTypes.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameplayAbilitySpec.h"
 #include "Net/UnrealNetwork.h"
 
-#include "Item/MyFieldItem.h"
+#include "Common/MyGameplayTags.h"
+#include "Component/MyInventoryComponent.h"
+#include "Data/DataTable/MyItemTableRowData.h"
 #include "Weapon/MyWeapon.h"
 
 UMyEquipmentComponent::UMyEquipmentComponent()
 {
 	SetIsReplicatedByDefault(true);
+	WeaponSlots.Init(INDEX_NONE, MaxWeaponSlots);
 }
 
-bool UMyEquipmentComponent::EquipItem(AMyFieldItem* InFieldItem)
+void UMyEquipmentComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor && OwnerActor->HasAuthority())
+	{
+		if (UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent())
+		{
+			BoundInventoryComponent = InventoryComponent;
+			InventoryWeaponAddedHandle = InventoryComponent->OnWeaponItemAdded.AddUObject(
+				this, &ThisClass::HandleInventoryWeaponAdded);
+		}
+	}
+}
+
+void UMyEquipmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get())
+	{
+		if (InventoryWeaponAddedHandle.IsValid())
+		{
+			InventoryComponent->OnWeaponItemAdded.Remove(InventoryWeaponAddedHandle);
+		}
+	}
+	InventoryWeaponAddedHandle.Reset();
+	BoundInventoryComponent.Reset();
+
+	const AActor* OwnerActor = GetOwner();
+	if (EndPlayReason == EEndPlayReason::Destroyed && OwnerActor && OwnerActor->HasAuthority())
+	{
+		UnequipCurrentWeapon();
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UMyEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, WeaponSlots, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, ActiveSlotIndex, COND_OwnerOnly);
+	DOREPLIFETIME(UMyEquipmentComponent, EquippedWeapon);
+}
+
+int32 UMyEquipmentComponent::FindFirstEmptySlot() const
+{
+	for (int32 SlotIndex = 0; SlotIndex < WeaponSlots.Num(); ++SlotIndex)
+	{
+		if (WeaponSlots[SlotIndex] == INDEX_NONE)
+		{
+			return SlotIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	{
+		return false;
+	}
+
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
+	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(InItemInstanceId) : nullptr;
+	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(InItemInstanceId) : nullptr;
+	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponClass == nullptr)
+	{
+		return false;
+	}
+
+	for (int32 ExistingSlotIndex = 0; ExistingSlotIndex < WeaponSlots.Num(); ++ExistingSlotIndex)
+	{
+		if (ExistingSlotIndex != InSlotIndex && WeaponSlots[ExistingSlotIndex] == InItemInstanceId)
+		{
+			WeaponSlots[ExistingSlotIndex] = INDEX_NONE;
+		}
+	}
+
+	WeaponSlots[InSlotIndex] = InItemInstanceId;
+	OnRep_WeaponSlots();
+
+	if (ActiveSlotIndex == InSlotIndex && EquippedItemInstanceId != InItemInstanceId)
+	{
+		ActivateSlot(InSlotIndex);
+	}
+
+	return true;
+}
+
+bool UMyEquipmentComponent::ClearSlot(int32 InSlotIndex)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	{
+		return false;
+	}
+
+	if (WeaponSlots[InSlotIndex] == INDEX_NONE)
+	{
+		return true;
+	}
+
+	WeaponSlots[InSlotIndex] = INDEX_NONE;
+	OnRep_WeaponSlots();
+
+	if (ActiveSlotIndex == InSlotIndex)
+	{
+		ActivateSlot(INDEX_NONE);
+	}
+
+	return true;
+}
+
+bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 {
 	AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || IsValid(InFieldItem) == false ||
-		InFieldItem->IsActorBeingDestroyed())
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
 	{
 		return false;
 	}
 
-	const TSubclassOf<AMyWeapon> WeaponClass = InFieldItem->GetWeaponClass();
-	const AMyWeapon* WeaponDefaults = WeaponClass.GetDefaultObject();
-	const ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
-	USkeletalMeshComponent* OwnerMeshComponent = OwnerCharacter ? OwnerCharacter->GetMesh() :
-		OwnerActor->FindComponentByClass<USkeletalMeshComponent>();
-	if (WeaponDefaults == nullptr || OwnerMeshComponent == nullptr)
+	if (InSlotIndex == INDEX_NONE)
+	{
+		if (ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
+		{
+			return true;
+		}
+
+		UnequipCurrentWeapon();
+		ActiveSlotIndex = INDEX_NONE;
+		OnRep_ActiveSlotIndex();
+		OnRep_EquippedWeapon();
+		return true;
+	}
+
+	if (WeaponSlots.IsValidIndex(InSlotIndex) == false)
 	{
 		return false;
 	}
 
-	const FName EquipSocketName = WeaponDefaults->GetEquipSocketName();
-	if (OwnerMeshComponent->DoesSocketExist(EquipSocketName) == false)
+	const int32 TargetItemInstanceId = WeaponSlots[InSlotIndex];
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
+	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(TargetItemInstanceId) : nullptr;
+	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(TargetItemInstanceId) : nullptr;
+	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponClass == nullptr)
 	{
 		return false;
 	}
 
-	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.Owner = OwnerActor;
-	SpawnParameters.Instigator = Cast<APawn>(OwnerActor);
-	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AMyWeapon* NewWeapon = GetWorld()->SpawnActor<AMyWeapon>(
-		WeaponClass, OwnerMeshComponent->GetSocketTransform(EquipSocketName), SpawnParameters);
+	if (ActiveSlotIndex == InSlotIndex && EquippedItemInstanceId == TargetItemInstanceId && IsValid(EquippedWeapon))
+	{
+		return true;
+	}
+
+	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponClass, InventoryItem->SavedAmmo);
 	if (IsValid(NewWeapon) == false)
 	{
 		return false;
 	}
 
-	if (NewWeapon->AttachToComponent(OwnerMeshComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, EquipSocketName) == false)
-	{
-		NewWeapon->Destroy();
-		return false;
-	}
-
-	NewWeapon->SetActorRelativeTransform(NewWeapon->GetEquipRelativeTransform());
-	if (InFieldItem->Destroy() == false)
-	{
-		NewWeapon->Destroy();
-		return false;
-	}
-
-	if (IsValid(EquippedWeapon))
-	{
-		EquippedWeapon->Destroy();
-	}
+	UnequipCurrentWeapon();
 
 	EquippedWeapon = NewWeapon;
+	EquippedItemInstanceId = TargetItemInstanceId;
+	ServerWeaponAmmoChangedHandle = NewWeapon->OnAmmoChanged.AddUObject(
+		this, &ThisClass::HandleEquippedWeaponAmmoChanged);
+	GrantWeaponAbilities(NewWeapon);
+
+	ActiveSlotIndex = InSlotIndex;
+	OnRep_ActiveSlotIndex();
 	OnRep_EquippedWeapon();
 	return true;
+}
+
+void UMyEquipmentComponent::RequestActivateSlot(int32 InSlotIndex)
+{
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OwnerActor))
+	{
+		FGameplayEventData EventData;
+		EventData.EventTag = MyGameplayTags::Event_Equipment_Equip;
+		EventData.Instigator = OwnerActor;
+		EventData.Target = OwnerActor;
+		EventData.EventMagnitude = static_cast<float>(InSlotIndex);
+		if (AbilitySystemComponent->HandleGameplayEvent(EventData.EventTag, &EventData) > 0)
+		{
+			return;
+		}
+	}
+
+	ActivateSlot(InSlotIndex);
 }
 
 void UMyEquipmentComponent::OnRep_EquippedWeapon()
@@ -77,19 +228,155 @@ void UMyEquipmentComponent::OnRep_EquippedWeapon()
 	OnEquippedWeaponChanged.Broadcast();
 }
 
-void UMyEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void UMyEquipmentComponent::OnRep_WeaponSlots()
 {
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-	DOREPLIFETIME(UMyEquipmentComponent, EquippedWeapon);
+	OnWeaponSlotsChanged.Broadcast();
 }
 
-void UMyEquipmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UMyEquipmentComponent::OnRep_ActiveSlotIndex()
 {
-	const AActor* OwnerActor = GetOwner();
-	if (EndPlayReason == EEndPlayReason::Destroyed && OwnerActor && OwnerActor->HasAuthority() && IsValid(EquippedWeapon))
+	OnWeaponSlotsChanged.Broadcast();
+}
+
+void UMyEquipmentComponent::HandleInventoryWeaponAdded(int32 InItemInstanceId)
+{
+	const int32 EmptySlotIndex = FindFirstEmptySlot();
+	if (EmptySlotIndex == INDEX_NONE)
 	{
-		EquippedWeapon->Destroy();
+		return;
 	}
 
-	Super::EndPlay(EndPlayReason);
+	if (AssignItemToSlot(EmptySlotIndex, InItemInstanceId) && ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
+	{
+		RequestActivateSlot(EmptySlotIndex);
+	}
+}
+
+void UMyEquipmentComponent::HandleEquippedWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
+{
+	SyncEquippedWeaponAmmoToInventory();
+}
+
+void UMyEquipmentComponent::SyncEquippedWeaponAmmoToInventory()
+{
+	if (EquippedItemInstanceId == INDEX_NONE || IsValid(EquippedWeapon) == false)
+	{
+		return;
+	}
+
+	if (UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent())
+	{
+		InventoryComponent->UpdateWeaponSavedAmmo(EquippedItemInstanceId, EquippedWeapon->GetCurrentAmmo());
+	}
+}
+
+AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo)
+{
+	AActor* OwnerActor = GetOwner();
+	const AMyWeapon* WeaponDefaults = InWeaponClass ? InWeaponClass.GetDefaultObject() : nullptr;
+	const ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
+	USkeletalMeshComponent* OwnerMeshComponent = OwnerCharacter ? OwnerCharacter->GetMesh() :
+		(OwnerActor ? OwnerActor->FindComponentByClass<USkeletalMeshComponent>() : nullptr);
+	if (OwnerActor == nullptr || WeaponDefaults == nullptr || OwnerMeshComponent == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FName EquipSocketName = WeaponDefaults->GetEquipSocketName();
+	if (OwnerMeshComponent->DoesSocketExist(EquipSocketName) == false)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = OwnerActor;
+	SpawnParameters.Instigator = Cast<APawn>(OwnerActor);
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AMyWeapon* NewWeapon = GetWorld()->SpawnActor<AMyWeapon>(
+		InWeaponClass, OwnerMeshComponent->GetSocketTransform(EquipSocketName), SpawnParameters);
+	if (IsValid(NewWeapon) == false)
+	{
+		return nullptr;
+	}
+
+	if (NewWeapon->AttachToComponent(OwnerMeshComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, EquipSocketName) == false)
+	{
+		NewWeapon->Destroy();
+		return nullptr;
+	}
+
+	NewWeapon->SetActorRelativeTransform(NewWeapon->GetEquipRelativeTransform());
+	NewWeapon->InitializeAmmo(InInitialAmmo);
+	return NewWeapon;
+}
+
+void UMyEquipmentComponent::UnequipCurrentWeapon()
+{
+	SyncEquippedWeaponAmmoToInventory();
+
+	if (IsValid(EquippedWeapon))
+	{
+		if (ServerWeaponAmmoChangedHandle.IsValid())
+		{
+			EquippedWeapon->OnAmmoChanged.Remove(ServerWeaponAmmoChangedHandle);
+		}
+	}
+	ServerWeaponAmmoChangedHandle.Reset();
+
+	ClearGrantedWeaponAbilities();
+
+	if (IsValid(EquippedWeapon))
+	{
+		EquippedWeapon->Destroy();
+		EquippedWeapon = nullptr;
+	}
+
+	EquippedItemInstanceId = INDEX_NONE;
+}
+
+void UMyEquipmentComponent::GrantWeaponAbilities(AMyWeapon* InWeapon)
+{
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || IsValid(InWeapon) == false)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* AbilitySystemComponent = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OwnerActor);
+	if (AbilitySystemComponent == nullptr)
+	{
+		return;
+	}
+
+	GrantedAbilitySystemComponent = AbilitySystemComponent;
+
+	if (const TSubclassOf<UGameplayAbility> FireAbilityClass = InWeapon->GetFireAbilityClass())
+	{
+		FGameplayAbilitySpec FireAbilitySpec(FireAbilityClass, 1, INDEX_NONE, InWeapon);
+		GrantedWeaponAbilityHandles.Add(AbilitySystemComponent->GiveAbility(FireAbilitySpec));
+	}
+}
+
+void UMyEquipmentComponent::ClearGrantedWeaponAbilities()
+{
+	if (UAbilitySystemComponent* AbilitySystemComponent = GrantedAbilitySystemComponent.Get())
+	{
+		for (const FGameplayAbilitySpecHandle& AbilityHandle : GrantedWeaponAbilityHandles)
+		{
+			if (AbilityHandle.IsValid())
+			{
+				AbilitySystemComponent->ClearAbility(AbilityHandle);
+			}
+		}
+	}
+
+	GrantedWeaponAbilityHandles.Reset();
+	GrantedAbilitySystemComponent.Reset();
+}
+
+UMyInventoryComponent* UMyEquipmentComponent::ResolveInventoryComponent() const
+{
+	const AActor* OwnerActor = GetOwner();
+	return OwnerActor ? OwnerActor->FindComponentByClass<UMyInventoryComponent>() : nullptr;
 }

@@ -1,0 +1,15 @@
+#pragma once
+
+#include "Item/MyInventoryTypes.h"
+#include "UObject/Object.h"
+#include "MyInventoryListItemData.generated.h"
+
+UCLASS(BlueprintType)
+class MYFPS_API UMyInventoryListItemData : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	FMyInventoryItem Item;
+};

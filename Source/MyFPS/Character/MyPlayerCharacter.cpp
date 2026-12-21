@@ -1,7 +1,5 @@
 ﻿#include "MyPlayerCharacter.h"
 
-#include "Abilities/GameplayAbilityTypes.h"
-#include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -13,14 +11,20 @@
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
+#include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Math/RotationMatrix.h"
+#include "Math/UnrealMathUtility.h"
+#include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
 #include "Ability/MyEquipAbility.h"
+#include "Ability/MyInteractAbility.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyEquipmentComponent.h"
+#include "Component/MyInventoryComponent.h"
 #include "Item/MyFieldItem.h"
+#include "Player/MyPlayerController.h"
 #include "Player/MyPlayerState.h"
 
 AMyPlayerCharacter::AMyPlayerCharacter()
@@ -68,7 +72,116 @@ AMyPlayerCharacter::AMyPlayerCharacter()
 	CameraComponent->bCameraMeshHiddenInGame = true;
 #endif
 
+	InventoryComponent = CreateDefaultSubobject<UMyInventoryComponent>(TEXT("InventoryComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UMyEquipmentComponent>(TEXT("EquipmentComponent"));
+
+	static const ConstructorHelpers::FObjectFinder<UInputMappingContext> DefaultMappingContextAsset(TEXT("/Game/Input/IMC_Default.IMC_Default"));
+	if (DefaultMappingContextAsset.Succeeded())
+	{
+		InputConfig.DefaultMappingContext = DefaultMappingContextAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputMappingContext> MouseLookMappingContextAsset(TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"));
+	if (MouseLookMappingContextAsset.Succeeded())
+	{
+		InputConfig.MouseLookMappingContext = MouseLookMappingContextAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> MoveActionAsset(TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
+	if (MoveActionAsset.Succeeded())
+	{
+		InputConfig.MoveAction = MoveActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> LookActionAsset(TEXT("/Game/Input/Actions/IA_Look.IA_Look"));
+	if (LookActionAsset.Succeeded())
+	{
+		InputConfig.LookAction = LookActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> MouseLookActionAsset(TEXT("/Game/Input/Actions/IA_MouseLook.IA_MouseLook"));
+	if (MouseLookActionAsset.Succeeded())
+	{
+		InputConfig.MouseLookAction = MouseLookActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> JumpActionAsset(TEXT("/Game/Input/Actions/IA_Jump.IA_Jump"));
+	if (JumpActionAsset.Succeeded())
+	{
+		InputConfig.JumpAction = JumpActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> PrimaryAttackActionAsset(TEXT("/Game/MyFPS/Input/IA_PrimaryAttack.IA_PrimaryAttack"));
+	if (PrimaryAttackActionAsset.Succeeded())
+	{
+		InputConfig.PrimaryAttackAction = PrimaryAttackActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> InteractActionAsset(TEXT("/Game/MyFPS/Input/IA_Interact.IA_Interact"));
+	if (InteractActionAsset.Succeeded())
+	{
+		InputConfig.InteractAction = InteractActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> InventoryActionAsset(TEXT("/Game/MyFPS/Input/IA_Inventory.IA_Inventory"));
+	if (InventoryActionAsset.Succeeded())
+	{
+		InputConfig.InventoryAction = InventoryActionAsset.Object;
+	}
+}
+
+AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
+{
+	if (IsAlive() == false)
+	{
+		return nullptr;
+	}
+
+	TArray<AActor*> OverlappingActors;
+	GetOverlappingActors(OverlappingActors, AMyFieldItem::StaticClass());
+	if (OverlappingActors.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	FVector ViewLocation = GetActorLocation();
+	FRotator ViewRotation = GetControlRotation();
+	if (const APlayerController* PlayerController = GetController<APlayerController>())
+	{
+		PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	}
+	else
+	{
+		GetActorEyesViewPoint(ViewLocation, ViewRotation);
+	}
+
+	const FVector ViewDirection = ViewRotation.Vector().GetSafeNormal();
+	AMyFieldItem* BestFieldItem = nullptr;
+	float BestScore = -MAX_flt;
+
+	for (AActor* CandidateActor : OverlappingActors)
+	{
+		AMyFieldItem* FieldItem = Cast<AMyFieldItem>(CandidateActor);
+		if (IsValid(FieldItem) == false || FieldItem->CanInteract(this) == false)
+		{
+			continue;
+		}
+
+		const FVector ToItem = FieldItem->GetActorLocation() - ViewLocation;
+		const float Distance = FMath::Max(1.0f, ToItem.Size());
+		const FVector DirectionToItem = ToItem / Distance;
+		const float LookAlignment = FVector::DotProduct(ViewDirection, DirectionToItem);
+		const float DistancePenalty = Distance * 0.001f;
+		const float CandidateScore = LookAlignment - DistancePenalty;
+
+		if (CandidateScore > BestScore)
+		{
+			BestScore = CandidateScore;
+			BestFieldItem = FieldItem;
+		}
+	}
+
+	return BestFieldItem;
 }
 
 void AMyPlayerCharacter::BeginPlay()
@@ -96,29 +209,10 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 	}
 }
 
-void AMyPlayerCharacter::RequestEquipItem(AMyFieldItem* InFieldItem)
-{
-	UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
-	if (HasAuthority() == false ||
-		IsValid(InFieldItem) == false ||
-		AbilitySystemComponent == nullptr ||
-		AbilitySystemComponent->GetAvatarActor() != this)
-	{
-		return;
-	}
-
-	FGameplayEventData EventData;
-	EventData.EventTag = MyGameplayTags::Event_Equipment_Equip;
-	EventData.Instigator = this;
-	EventData.Target = this;
-	EventData.TargetData = UAbilitySystemBlueprintLibrary::AbilityTargetDataFromActor(InFieldItem);
-	AbilitySystemComponent->HandleGameplayEvent(EventData.EventTag, &EventData);
-}
-
 void AMyPlayerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
-	
+
 	InitializeAbilitySystem();
 }
 
@@ -146,25 +240,73 @@ void AMyPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
-	
+
 	if (APlayerController* PlayerController = GetController<APlayerController>())
-	{	
+	{
 		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
 		{
-			InputSubsystem->AddMappingContext(DefaultMappingContext, 0);
-			InputSubsystem->AddMappingContext(MouseLookMappingContext, 0);
+			if (InputConfig.DefaultMappingContext)
+			{
+				if (InputConfig.InteractAction &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.InteractAction) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.InteractAction, EKeys::E);
+				}
+
+				if (InputConfig.InventoryAction &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.InventoryAction) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.InventoryAction, EKeys::Tab);
+				}
+
+				InputSubsystem->AddMappingContext(InputConfig.DefaultMappingContext, 0);
+			}
+
+			if (InputConfig.MouseLookMappingContext)
+			{
+				InputSubsystem->AddMappingContext(InputConfig.MouseLookMappingContext, 0);
+			}
 		}
 	}
-	
+
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
-		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
-		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
-		EnhancedInputComponent->BindAction(PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartOrQueueUnarmedAttack);
+		if (InputConfig.MoveAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.MoveAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
+		}
+
+		if (InputConfig.LookAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.LookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+		}
+
+		if (InputConfig.MouseLookAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.MouseLookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+		}
+
+		if (InputConfig.JumpAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
+		}
+
+		if (InputConfig.PrimaryAttackAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::PrimaryAttackInput);
+		}
+
+		if (InputConfig.InteractAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.InteractAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InteractInput);
+		}
+
+		if (InputConfig.InventoryAction)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.InventoryAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InventoryInput);
+		}
 	}
 }
 
@@ -182,9 +324,23 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 		InitializedAbilitySystemComponent = AbilitySystemComponent;
 		AbilitySystemComponent->InitAbilityActorInfo(MyPlayerState, this);
 
-		if (HasAuthority() && AbilitySystemComponent->FindAbilitySpecFromClass(UMyEquipAbility::StaticClass()) == nullptr)
+		if (HasAuthority())
 		{
-			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyEquipAbility::StaticClass(), 1));
+			if (bHealthInitialized == false)
+			{
+				InitializeHealthAttributes(AbilitySystemComponent);
+				bHealthInitialized = true;
+			}
+
+			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyEquipAbility::StaticClass()) == nullptr)
+			{
+				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyEquipAbility::StaticClass(), 1));
+			}
+
+			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyInteractAbility::StaticClass()) == nullptr)
+			{
+				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyInteractAbility::StaticClass(), 1));
+			}
 		}
 	}
 }
@@ -220,6 +376,51 @@ void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 	AddControllerPitchInput(LookAxis.Y);
 }
 
+void AMyPlayerCharacter::PrimaryAttackInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr)
+	{
+		if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+		{
+			FGameplayTagContainer FireAbilityTags;
+			FireAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Fire);
+			AbilitySystemComponent->TryActivateAbilitiesByTag(FireAbilityTags);
+		}
+
+		return;
+	}
+
+	StartOrQueueUnarmedAttack();
+}
+
+void AMyPlayerCharacter::InteractInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		FGameplayTagContainer InteractAbilityTags;
+		InteractAbilityTags.AddTag(MyGameplayTags::Ability_Interaction);
+		AbilitySystemComponent->TryActivateAbilitiesByTag(InteractAbilityTags);
+	}
+}
+
+void AMyPlayerCharacter::InventoryInput()
+{
+	if (AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		MyPlayerController->ToggleInventory();
+	}
+}
+
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
 {
 	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
@@ -233,7 +434,7 @@ void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
 	{
 		BufferedUnarmedAttackSectionName = NAME_None;
 		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
-		
+
 		const FName& FirstUnarmedAttackSectionName(TEXT("Attack_01"));
 		if (UnarmedAttackMontage->IsValidSectionName(FirstUnarmedAttackSectionName))
 		{
@@ -268,8 +469,8 @@ void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnima
 	}
 
 	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(UnarmedAttackMontage);
-	if (MontageInstance == nullptr || 
-		MontageInstance->GetInstanceID() != InMontageInstanceID || 
+	if (MontageInstance == nullptr ||
+		MontageInstance->GetInstanceID() != InMontageInstanceID ||
 		MontageInstance->GetCurrentSection() != BufferedUnarmedAttackSectionName)
 	{
 		return;

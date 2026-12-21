@@ -1,12 +1,508 @@
 #include "MyPlayerController.h"
 
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "GameplayEffectTypes.h"
+#include "Misc/PackageName.h"
+
+#include "Attribute/MyHealthAttributeSet.h"
+#include "Character/MyPlayerCharacter.h"
+#include "Component/MyEquipmentComponent.h"
+#include "Component/MyInventoryComponent.h"
+#include "Item/MyFieldItem.h"
+#include "Player/MyPlayerState.h"
+#include "UI/Inventory/MyInventoryWidget.h"
+#include "UI/MyPlayerHUDWidget.h"
+#include "Weapon/MyWeapon.h"
+
+AMyPlayerController::AMyPlayerController()
+{
+	PlayerHUDWidgetClass = UMyPlayerHUDWidget::StaticClass();
+	InventoryWidgetClass = UMyInventoryWidget::StaticClass();
+}
+
+void AMyPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+
+	RefreshPlayerHUDInteractionPrompt();
+}
+
+void AMyPlayerController::ToggleInventory()
+{
+	if (bIsInventoryOpen)
+	{
+		CloseInventory();
+	}
+	else
+	{
+		OpenInventory();
+	}
+}
+
+void AMyPlayerController::OpenInventory()
+{
+	if (IsLocalController() == false || bIsInventoryOpen)
+	{
+		return;
+	}
+
+	EnsureInventoryWidgetInitialized();
+	if (InventoryWidget == nullptr)
+	{
+		return;
+	}
+
+	BindToInventoryComponent();
+	RefreshInventoryUI();
+
+	bIsInventoryOpen = true;
+	InventoryWidget->SetVisibility(ESlateVisibility::Visible);
+
+	FlushPressedKeys();
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(InventoryWidget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
+}
+
+void AMyPlayerController::CloseInventory()
+{
+	if (IsLocalController() == false || bIsInventoryOpen == false)
+	{
+		return;
+	}
+
+	bIsInventoryOpen = false;
+	if (InventoryWidget)
+	{
+		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
+}
+
+void AMyPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	EnsurePlayerHUDInitialized();
+	BindPlayerHUDToAbilitySystem();
+	BindPlayerHUDToEquipment();
+	BindToInventoryComponent();
+}
+
 void AMyPlayerController::BeginPlayingState()
 {
 	Super::BeginPlayingState();
 
-	if (GetLocalPlayer())
+	if (GetLocalPlayer() && bIsInventoryOpen == false)
 	{
 		SetInputMode(FInputModeGameOnly());
 		SetShowMouseCursor(false);
 	}
+
+	EnsurePlayerHUDInitialized();
+	BindPlayerHUDToAbilitySystem();
+	BindPlayerHUDToEquipment();
+	BindToInventoryComponent();
+}
+
+void AMyPlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+
+	EnsurePlayerHUDInitialized();
+	BindPlayerHUDToAbilitySystem();
+	BindPlayerHUDToEquipment();
+	BindToInventoryComponent();
+}
+
+void AMyPlayerController::OnUnPossess()
+{
+	CloseInventory();
+	UnbindFromInventoryComponent();
+	UnbindPlayerHUDFromEquipment();
+	RefreshPlayerHUDAmmo();
+	RefreshPlayerHUDInteractionPrompt();
+
+	Super::OnUnPossess();
+}
+
+void AMyPlayerController::AcknowledgePossession(APawn* InPawn)
+{
+	Super::AcknowledgePossession(InPawn);
+
+	EnsurePlayerHUDInitialized();
+	BindPlayerHUDToAbilitySystem();
+	BindPlayerHUDToEquipment();
+	BindToInventoryComponent();
+}
+
+void AMyPlayerController::OnRep_PlayerState()
+{
+	Super::OnRep_PlayerState();
+
+	EnsurePlayerHUDInitialized();
+	BindPlayerHUDToAbilitySystem();
+}
+
+void AMyPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UnbindFromInventoryComponent();
+	UnbindPlayerHUDFromEquipment();
+	UnbindPlayerHUDFromAbilitySystem();
+
+	if (InventoryWidget)
+	{
+		InventoryWidget->OnCloseRequested.RemoveAll(this);
+		InventoryWidget->RemoveFromParent();
+		InventoryWidget = nullptr;
+	}
+
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->RemoveFromParent();
+		PlayerHUDWidget = nullptr;
+	}
+
+	bIsInventoryOpen = false;
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMyPlayerController::EnsurePlayerHUDInitialized()
+{
+	if (IsLocalController() == false || PlayerHUDWidget != nullptr)
+	{
+		return;
+	}
+
+	TSubclassOf<UMyPlayerHUDWidget> ResolvedWidgetClass = PlayerHUDWidgetClass;
+	if (ResolvedWidgetClass == nullptr || ResolvedWidgetClass == UMyPlayerHUDWidget::StaticClass())
+	{
+		static const TCHAR* DefaultHUDAssetPackage = TEXT("/Game/MyFPS/UI/HUD/WBP_PlayerHUD");
+		static const TCHAR* DefaultHUDClassPath = TEXT("/Game/MyFPS/UI/HUD/WBP_PlayerHUD.WBP_PlayerHUD_C");
+		if (FPackageName::DoesPackageExist(DefaultHUDAssetPackage))
+		{
+			if (UClass* LoadedHUDClass = LoadClass<UMyPlayerHUDWidget>(nullptr, DefaultHUDClassPath))
+			{
+				ResolvedWidgetClass = LoadedHUDClass;
+			}
+		}
+	}
+
+	if (ResolvedWidgetClass == nullptr)
+	{
+		return;
+	}
+
+	PlayerHUDWidget = CreateWidget<UMyPlayerHUDWidget>(this, ResolvedWidgetClass);
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->AddToViewport(0);
+	}
+}
+
+void AMyPlayerController::EnsureInventoryWidgetInitialized()
+{
+	if (IsLocalController() == false || InventoryWidget != nullptr)
+	{
+		return;
+	}
+
+	TSubclassOf<UMyInventoryWidget> ResolvedWidgetClass = InventoryWidgetClass;
+	if (ResolvedWidgetClass == nullptr || ResolvedWidgetClass == UMyInventoryWidget::StaticClass())
+	{
+		static const TCHAR* DefaultInventoryAssetPackage = TEXT("/Game/MyFPS/UI/Inventory/WBP_Inventory");
+		static const TCHAR* DefaultInventoryClassPath = TEXT("/Game/MyFPS/UI/Inventory/WBP_Inventory.WBP_Inventory_C");
+		if (FPackageName::DoesPackageExist(DefaultInventoryAssetPackage))
+		{
+			if (UClass* LoadedInventoryClass = LoadClass<UMyInventoryWidget>(nullptr, DefaultInventoryClassPath))
+			{
+				ResolvedWidgetClass = LoadedInventoryClass;
+			}
+		}
+	}
+
+	if (ResolvedWidgetClass == nullptr)
+	{
+		return;
+	}
+
+	InventoryWidget = CreateWidget<UMyInventoryWidget>(this, ResolvedWidgetClass);
+	if (InventoryWidget)
+	{
+		InventoryWidget->OnCloseRequested.AddUObject(this, &ThisClass::CloseInventory);
+		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+		InventoryWidget->AddToViewport(10);
+	}
+}
+
+void AMyPlayerController::BindPlayerHUDToAbilitySystem()
+{
+	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	UAbilitySystemComponent* AbilitySystemComponent = ResolveAbilitySystemComponent();
+	if (BoundAbilitySystemComponent.Get() != AbilitySystemComponent)
+	{
+		UnbindPlayerHUDFromAbilitySystem();
+
+		if (AbilitySystemComponent)
+		{
+			BoundAbilitySystemComponent = AbilitySystemComponent;
+			HealthChangedDelegateHandle = AbilitySystemComponent
+				->GetGameplayAttributeValueChangeDelegate(UMyHealthAttributeSet::GetHealthAttribute())
+				.AddUObject(this, &ThisClass::OnHealthAttributeChanged);
+			MaxHealthChangedDelegateHandle = AbilitySystemComponent
+				->GetGameplayAttributeValueChangeDelegate(UMyHealthAttributeSet::GetMaxHealthAttribute())
+				.AddUObject(this, &ThisClass::OnMaxHealthAttributeChanged);
+		}
+	}
+
+	RefreshPlayerHUDHealth();
+}
+
+void AMyPlayerController::UnbindPlayerHUDFromAbilitySystem()
+{
+	if (UAbilitySystemComponent* AbilitySystemComponent = BoundAbilitySystemComponent.Get())
+	{
+		if (HealthChangedDelegateHandle.IsValid())
+		{
+			AbilitySystemComponent
+				->GetGameplayAttributeValueChangeDelegate(UMyHealthAttributeSet::GetHealthAttribute())
+				.Remove(HealthChangedDelegateHandle);
+		}
+
+		if (MaxHealthChangedDelegateHandle.IsValid())
+		{
+			AbilitySystemComponent
+				->GetGameplayAttributeValueChangeDelegate(UMyHealthAttributeSet::GetMaxHealthAttribute())
+				.Remove(MaxHealthChangedDelegateHandle);
+		}
+	}
+
+	HealthChangedDelegateHandle.Reset();
+	MaxHealthChangedDelegateHandle.Reset();
+	BoundAbilitySystemComponent.Reset();
+}
+
+void AMyPlayerController::RefreshPlayerHUDHealth()
+{
+	if (PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const UAbilitySystemComponent* AbilitySystemComponent = BoundAbilitySystemComponent.Get();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return;
+	}
+
+	const float CurrentHealth = AbilitySystemComponent->GetNumericAttribute(UMyHealthAttributeSet::GetHealthAttribute());
+	const float MaxHealth = AbilitySystemComponent->GetNumericAttribute(UMyHealthAttributeSet::GetMaxHealthAttribute());
+	PlayerHUDWidget->UpdateHealth(CurrentHealth, MaxHealth);
+}
+
+UAbilitySystemComponent* AMyPlayerController::ResolveAbilitySystemComponent() const
+{
+	if (const AMyPlayerState* MyPlayerState = GetPlayerState<AMyPlayerState>())
+	{
+		if (UAbilitySystemComponent* AbilitySystemComponent = MyPlayerState->GetAbilitySystemComponent())
+		{
+			return AbilitySystemComponent;
+		}
+	}
+
+	return UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(GetPawn());
+}
+
+void AMyPlayerController::BindPlayerHUDToEquipment()
+{
+	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	APawn* ControlledPawn = GetPawn();
+	UMyEquipmentComponent* EquipmentComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UMyEquipmentComponent>() : nullptr;
+	if (BoundEquipmentComponent.Get() != EquipmentComponent)
+	{
+		UnbindPlayerHUDFromEquipment();
+
+		if (EquipmentComponent)
+		{
+			BoundEquipmentComponent = EquipmentComponent;
+			EquippedWeaponChangedDelegateHandle = EquipmentComponent->OnEquippedWeaponChanged.AddUObject(
+				this, &ThisClass::OnEquippedWeaponChanged);
+		}
+	}
+
+	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+}
+
+void AMyPlayerController::UnbindPlayerHUDFromEquipment()
+{
+	UnbindPlayerHUDFromWeapon();
+
+	if (UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get())
+	{
+		if (EquippedWeaponChangedDelegateHandle.IsValid())
+		{
+			EquipmentComponent->OnEquippedWeaponChanged.Remove(EquippedWeaponChangedDelegateHandle);
+		}
+	}
+
+	EquippedWeaponChangedDelegateHandle.Reset();
+	BoundEquipmentComponent.Reset();
+}
+
+void AMyPlayerController::BindPlayerHUDToWeapon(AMyWeapon* InWeapon)
+{
+	if (BoundWeapon.Get() != InWeapon)
+	{
+		UnbindPlayerHUDFromWeapon();
+
+		if (IsValid(InWeapon))
+		{
+			BoundWeapon = InWeapon;
+			WeaponAmmoChangedDelegateHandle = InWeapon->OnAmmoChanged.AddUObject(
+				this, &ThisClass::OnWeaponAmmoChanged);
+		}
+	}
+
+	RefreshPlayerHUDAmmo();
+}
+
+void AMyPlayerController::UnbindPlayerHUDFromWeapon()
+{
+	if (AMyWeapon* Weapon = BoundWeapon.Get())
+	{
+		if (WeaponAmmoChangedDelegateHandle.IsValid())
+		{
+			Weapon->OnAmmoChanged.Remove(WeaponAmmoChangedDelegateHandle);
+		}
+	}
+
+	WeaponAmmoChangedDelegateHandle.Reset();
+	BoundWeapon.Reset();
+}
+
+void AMyPlayerController::RefreshPlayerHUDAmmo()
+{
+	if (PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const AMyWeapon* Weapon = BoundWeapon.Get();
+	if (IsValid(Weapon))
+	{
+		PlayerHUDWidget->UpdateAmmo(true, Weapon->GetCurrentAmmo(), Weapon->GetMaxMagazineAmmo());
+	}
+	else
+	{
+		PlayerHUDWidget->UpdateAmmo(false, 0, 0);
+	}
+}
+
+void AMyPlayerController::RefreshPlayerHUDInteractionPrompt()
+{
+	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const AMyPlayerCharacter* PlayerCharacter = bIsInventoryOpen ? nullptr : Cast<AMyPlayerCharacter>(GetPawn());
+	const AMyFieldItem* BestFieldItem = PlayerCharacter ? PlayerCharacter->FindBestInteractableFieldItem() : nullptr;
+	const bool bNewVisible = IsValid(BestFieldItem);
+	const FText NewPromptText = bNewVisible ? BestFieldItem->GetInteractionPromptText() : FText::GetEmpty();
+
+	if (bCachedInteractionVisible != bNewVisible || CachedInteractionText.EqualTo(NewPromptText) == false)
+	{
+		bCachedInteractionVisible = bNewVisible;
+		CachedInteractionText = NewPromptText;
+		PlayerHUDWidget->UpdateInteractionPrompt(bNewVisible, NewPromptText);
+	}
+}
+
+void AMyPlayerController::BindToInventoryComponent()
+{
+	if (IsLocalController() == false)
+	{
+		return;
+	}
+
+	APawn* ControlledPawn = GetPawn();
+	UMyInventoryComponent* InventoryComponent = ControlledPawn ? ControlledPawn->FindComponentByClass<UMyInventoryComponent>() : nullptr;
+	if (BoundInventoryComponent.Get() != InventoryComponent)
+	{
+		UnbindFromInventoryComponent();
+
+		if (InventoryComponent)
+		{
+			BoundInventoryComponent = InventoryComponent;
+			InventoryChangedDelegateHandle = InventoryComponent->OnInventoryChanged.AddUObject(
+				this, &ThisClass::OnInventoryChanged);
+		}
+	}
+
+	RefreshInventoryUI();
+}
+
+void AMyPlayerController::UnbindFromInventoryComponent()
+{
+	if (UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get())
+	{
+		if (InventoryChangedDelegateHandle.IsValid())
+		{
+			InventoryComponent->OnInventoryChanged.Remove(InventoryChangedDelegateHandle);
+		}
+	}
+
+	InventoryChangedDelegateHandle.Reset();
+	BoundInventoryComponent.Reset();
+}
+
+void AMyPlayerController::RefreshInventoryUI()
+{
+	if (InventoryWidget)
+	{
+		InventoryWidget->RefreshInventoryItems(BoundInventoryComponent.Get());
+	}
+}
+
+void AMyPlayerController::OnHealthAttributeChanged(const FOnAttributeChangeData& InChangeData)
+{
+	RefreshPlayerHUDHealth();
+}
+
+void AMyPlayerController::OnMaxHealthAttributeChanged(const FOnAttributeChangeData& InChangeData)
+{
+	RefreshPlayerHUDHealth();
+}
+
+void AMyPlayerController::OnEquippedWeaponChanged()
+{
+	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
+	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+}
+
+void AMyPlayerController::OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
+{
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->UpdateAmmo(true, InCurrentAmmo, InMaxAmmo);
+	}
+}
+
+void AMyPlayerController::OnInventoryChanged()
+{
+	RefreshInventoryUI();
 }

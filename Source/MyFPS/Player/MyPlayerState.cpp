@@ -2,11 +2,15 @@
 
 #include "AbilitySystemComponent.h"
 
+#include "Attribute/MyHealthAttributeSet.h"
+
 AMyPlayerState::AMyPlayerState()
 {
 	AbilitySystemComponent = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	AbilitySystemComponent->SetReplicationMode(EGameplayEffectReplicationMode::Mixed);
+
+	HealthAttributeSet = CreateDefaultSubobject<UMyHealthAttributeSet>(TEXT("HealthAttributeSet"));
 
 	SetNetUpdateFrequency(30.0f);
 }

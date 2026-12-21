@@ -1,0 +1,227 @@
+#include "Component/MyInventoryComponent.h"
+
+#include "GameFramework/Actor.h"
+#include "Net/UnrealNetwork.h"
+
+#include "Data/DataTable/MyItemTableRowData.h"
+#include "MyFPS.h"
+#include "Subsystem/MyGameDataSubsystem.h"
+#include "Weapon/MyWeapon.h"
+
+UMyInventoryComponent::UMyInventoryComponent()
+{
+	SetIsReplicatedByDefault(true);
+}
+
+void UMyInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UMyInventoryComponent, Items, COND_OwnerOnly);
+}
+
+const FMyInventoryItem* UMyInventoryComponent::FindItemById(int32 InInstanceId) const
+{
+	if (InInstanceId == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	return Items.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	{
+		return InEntry.InstanceId == InInstanceId;
+	});
+}
+
+const FMyItemTableRowData* UMyInventoryComponent::FindItemRowData(int32 InInstanceId) const
+{
+	const FMyInventoryItem* FoundItem = FindItemById(InInstanceId);
+	if (FoundItem == nullptr)
+	{
+		return nullptr;
+	}
+
+	return UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, FoundItem->ItemRowName);
+}
+
+FMyInventoryItem* UMyInventoryComponent::FindMutableItemById(int32 InInstanceId)
+{
+	if (InInstanceId == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	return Items.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	{
+		return InEntry.InstanceId == InInstanceId;
+	});
+}
+
+int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 InInitialAmmo)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || InItemRowName.IsNone() || InCount <= 0)
+	{
+		return INDEX_NONE;
+	}
+
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, InItemRowName);
+	if (ItemRowData == nullptr)
+	{
+		UE_LOG(LogMyFPS, Warning, TEXT("UMyInventoryComponent::AddItem failed: Row '%s' not found in Item DataTable."),
+			*InItemRowName.ToString());
+		return INDEX_NONE;
+	}
+
+	if (ItemRowData->ItemType == EMyItemType::Weapon)
+	{
+		const AMyWeapon* WeaponDefaults = ItemRowData->WeaponClass ? ItemRowData->WeaponClass.GetDefaultObject() : nullptr;
+		if (WeaponDefaults == nullptr)
+		{
+			UE_LOG(LogMyFPS, Warning, TEXT("UMyInventoryComponent::AddItem failed: Weapon row '%s' has no valid WeaponClass."),
+				*InItemRowName.ToString());
+			return INDEX_NONE;
+		}
+
+		const int32 ResolvedAmmo = (InInitialAmmo >= 0)
+			? FMath::Clamp(InInitialAmmo, 0, WeaponDefaults->GetMaxMagazineAmmo())
+			: WeaponDefaults->GetMaxMagazineAmmo();
+
+		TArray<int32, TInlineAllocator<4>> AddedWeaponIds;
+		for (int32 Index = 0; Index < InCount; ++Index)
+		{
+			FMyInventoryItem NewEntry;
+			NewEntry.InstanceId = NextInstanceId++;
+			NewEntry.ItemRowName = InItemRowName;
+			NewEntry.StackCount = 1;
+			NewEntry.SavedAmmo = ResolvedAmmo;
+
+			Items.Add(NewEntry);
+			AddedWeaponIds.Add(NewEntry.InstanceId);
+		}
+
+		OnRep_Items();
+
+		for (const int32 AddedId : AddedWeaponIds)
+		{
+			OnWeaponItemAdded.Broadcast(AddedId);
+		}
+
+		return AddedWeaponIds.Num() > 0 ? AddedWeaponIds[0] : INDEX_NONE;
+	}
+
+	const int32 MaxStackCount = FMath::Max(1, ItemRowData->MaxStackCount);
+	int32 RemainingCount = InCount;
+	int32 ResultInstanceId = INDEX_NONE;
+
+	if (MaxStackCount > 1)
+	{
+		for (FMyInventoryItem& ExistingEntry : Items)
+		{
+			if (RemainingCount <= 0)
+			{
+				break;
+			}
+
+			if (ExistingEntry.ItemRowName == InItemRowName && ExistingEntry.StackCount < MaxStackCount)
+			{
+				const int32 SpaceInStack = MaxStackCount - ExistingEntry.StackCount;
+				const int32 AmountToAdd = FMath::Min(SpaceInStack, RemainingCount);
+				ExistingEntry.StackCount += AmountToAdd;
+				RemainingCount -= AmountToAdd;
+
+				if (ResultInstanceId == INDEX_NONE)
+				{
+					ResultInstanceId = ExistingEntry.InstanceId;
+				}
+			}
+		}
+	}
+
+	while (RemainingCount > 0)
+	{
+		const int32 StackAmount = FMath::Min(MaxStackCount, RemainingCount);
+
+		FMyInventoryItem NewEntry;
+		NewEntry.InstanceId = NextInstanceId++;
+		NewEntry.ItemRowName = InItemRowName;
+		NewEntry.StackCount = StackAmount;
+		Items.Add(NewEntry);
+
+		if (ResultInstanceId == INDEX_NONE)
+		{
+			ResultInstanceId = NewEntry.InstanceId;
+		}
+
+		RemainingCount -= StackAmount;
+	}
+
+	OnRep_Items();
+	return ResultInstanceId;
+}
+
+bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || InInstanceId == INDEX_NONE || InCount <= 0)
+	{
+		return false;
+	}
+
+	const int32 ItemIndex = Items.IndexOfByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	{
+		return InEntry.InstanceId == InInstanceId;
+	});
+	if (ItemIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	if (Items[ItemIndex].StackCount > InCount)
+	{
+		Items[ItemIndex].StackCount -= InCount;
+	}
+	else
+	{
+		Items.RemoveAt(ItemIndex);
+	}
+
+	OnRep_Items();
+	return true;
+}
+
+bool UMyInventoryComponent::UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSavedAmmo)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return false;
+	}
+
+	FMyInventoryItem* FoundEntry = FindMutableItemById(InInstanceId);
+	if (FoundEntry == nullptr)
+	{
+		return false;
+	}
+
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, FoundEntry->ItemRowName);
+	if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon)
+	{
+		return false;
+	}
+
+	const int32 NewAmmo = FMath::Max(0, InSavedAmmo);
+	if (FoundEntry->SavedAmmo == NewAmmo)
+	{
+		return true;
+	}
+
+	FoundEntry->SavedAmmo = NewAmmo;
+	OnRep_Items();
+	return true;
+}
+
+void UMyInventoryComponent::OnRep_Items()
+{
+	OnInventoryChanged.Broadcast();
+}

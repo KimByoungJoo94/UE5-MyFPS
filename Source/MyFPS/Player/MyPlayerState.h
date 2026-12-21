@@ -5,6 +5,7 @@
 #include "MyPlayerState.generated.h"
 
 class UAbilitySystemComponent;
+class UMyHealthAttributeSet;
 
 UCLASS()
 class MYFPS_API AMyPlayerState : public APlayerState, public IAbilitySystemInterface
@@ -15,6 +16,7 @@ public:
 	AMyPlayerState();
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+	UMyHealthAttributeSet* GetHealthAttributeSet() const { return HealthAttributeSet; }
 
 protected:
 	virtual void OnRep_Owner() override;
@@ -22,4 +24,7 @@ protected:
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Abilities")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystemComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Attributes")
+	TObjectPtr<UMyHealthAttributeSet> HealthAttributeSet;
 };
