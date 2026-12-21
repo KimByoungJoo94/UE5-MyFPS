@@ -11,6 +11,8 @@ UMyEquipAbility::UMyEquipAbility()
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
 	NetExecutionPolicy = EGameplayAbilityNetExecutionPolicy::ServerOnly;
 
+	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_Fire);
+
 	FAbilityTriggerData& TriggerData = AbilityTriggers.AddDefaulted_GetRef();
 	TriggerData.TriggerTag = MyGameplayTags::Event_Equipment_Equip;
 	TriggerData.TriggerSource = EGameplayAbilityTriggerSource::GameplayEvent;

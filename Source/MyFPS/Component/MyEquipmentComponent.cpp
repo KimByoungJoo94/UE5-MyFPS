@@ -95,20 +95,49 @@ bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInst
 		return false;
 	}
 
+	if (WeaponSlots[InSlotIndex] == InItemInstanceId)
+	{
+		if (ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
+		{
+			RequestActivateSlot(InSlotIndex);
+		}
+		return true;
+	}
+
+	int32 PreviousSlotIndex = INDEX_NONE;
 	for (int32 ExistingSlotIndex = 0; ExistingSlotIndex < WeaponSlots.Num(); ++ExistingSlotIndex)
 	{
 		if (ExistingSlotIndex != InSlotIndex && WeaponSlots[ExistingSlotIndex] == InItemInstanceId)
 		{
-			WeaponSlots[ExistingSlotIndex] = INDEX_NONE;
+			PreviousSlotIndex = ExistingSlotIndex;
+			break;
 		}
+	}
+
+	const int32 PreviousTargetItemId = WeaponSlots[InSlotIndex];
+	if (PreviousSlotIndex != INDEX_NONE)
+	{
+		WeaponSlots[PreviousSlotIndex] = PreviousTargetItemId;
 	}
 
 	WeaponSlots[InSlotIndex] = InItemInstanceId;
 	OnRep_WeaponSlots();
 
-	if (ActiveSlotIndex == InSlotIndex && EquippedItemInstanceId != InItemInstanceId)
+	if (ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
 	{
-		ActivateSlot(InSlotIndex);
+		RequestActivateSlot(InSlotIndex);
+	}
+	else if (WeaponSlots.IsValidIndex(ActiveSlotIndex))
+	{
+		if (WeaponSlots[ActiveSlotIndex] == INDEX_NONE && PreviousSlotIndex == ActiveSlotIndex)
+		{
+			ActiveSlotIndex = InSlotIndex;
+			OnRep_ActiveSlotIndex();
+		}
+		else if (WeaponSlots[ActiveSlotIndex] != EquippedItemInstanceId)
+		{
+			ActivateSlot(ActiveSlotIndex);
+		}
 	}
 
 	return true;
@@ -136,6 +165,62 @@ bool UMyEquipmentComponent::ClearSlot(int32 InSlotIndex)
 	}
 
 	return true;
+}
+
+void UMyEquipmentComponent::RequestAssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || WeaponSlots.IsValidIndex(InSlotIndex) == false || InItemInstanceId == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (OwnerActor->HasAuthority())
+	{
+		AssignItemToSlot(InSlotIndex, InItemInstanceId);
+	}
+	else
+	{
+		ServerAssignItemToSlot(InSlotIndex, InItemInstanceId);
+	}
+}
+
+void UMyEquipmentComponent::RequestClearSlot(int32 InSlotIndex)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	{
+		return;
+	}
+
+	if (OwnerActor->HasAuthority())
+	{
+		ClearSlot(InSlotIndex);
+	}
+	else
+	{
+		ServerClearSlot(InSlotIndex);
+	}
+}
+
+void UMyEquipmentComponent::ServerAssignItemToSlot_Implementation(int32 InSlotIndex, int32 InItemInstanceId)
+{
+	AssignItemToSlot(InSlotIndex, InItemInstanceId);
+}
+
+void UMyEquipmentComponent::ServerClearSlot_Implementation(int32 InSlotIndex)
+{
+	ClearSlot(InSlotIndex);
+}
+
+void UMyEquipmentComponent::ServerActivateSlot_Implementation(int32 InSlotIndex)
+{
+	if (WeaponSlots.IsValidIndex(InSlotIndex) == false || WeaponSlots[InSlotIndex] == INDEX_NONE)
+	{
+		return;
+	}
+
+	RequestActivateSlot(InSlotIndex);
 }
 
 bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
@@ -202,8 +287,30 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 void UMyEquipmentComponent::RequestActivateSlot(int32 InSlotIndex)
 {
 	AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	if (OwnerActor == nullptr)
 	{
+		return;
+	}
+
+	if (InSlotIndex != INDEX_NONE)
+	{
+		if (WeaponSlots.IsValidIndex(InSlotIndex) == false || WeaponSlots[InSlotIndex] == INDEX_NONE)
+		{
+			return;
+		}
+
+		if (ActiveSlotIndex == InSlotIndex && IsValid(EquippedWeapon))
+		{
+			return;
+		}
+	}
+
+	if (OwnerActor->HasAuthority() == false)
+	{
+		if (InSlotIndex != INDEX_NONE)
+		{
+			ServerActivateSlot(InSlotIndex);
+		}
 		return;
 	}
 

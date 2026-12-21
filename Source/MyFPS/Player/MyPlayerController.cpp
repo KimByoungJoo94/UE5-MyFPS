@@ -53,6 +53,7 @@ void AMyPlayerController::OpenInventory()
 		return;
 	}
 
+	BindPlayerHUDToEquipment();
 	BindToInventoryComponent();
 	RefreshInventoryUI();
 
@@ -325,7 +326,7 @@ UAbilitySystemComponent* AMyPlayerController::ResolveAbilitySystemComponent() co
 
 void AMyPlayerController::BindPlayerHUDToEquipment()
 {
-	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	if (IsLocalController() == false)
 	{
 		return;
 	}
@@ -341,10 +342,13 @@ void AMyPlayerController::BindPlayerHUDToEquipment()
 			BoundEquipmentComponent = EquipmentComponent;
 			EquippedWeaponChangedDelegateHandle = EquipmentComponent->OnEquippedWeaponChanged.AddUObject(
 				this, &ThisClass::OnEquippedWeaponChanged);
+			WeaponSlotsChangedDelegateHandle = EquipmentComponent->OnWeaponSlotsChanged.AddUObject(
+				this, &ThisClass::OnWeaponSlotsChanged);
 		}
 	}
 
 	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+	RefreshInventoryUI();
 }
 
 void AMyPlayerController::UnbindPlayerHUDFromEquipment()
@@ -357,9 +361,14 @@ void AMyPlayerController::UnbindPlayerHUDFromEquipment()
 		{
 			EquipmentComponent->OnEquippedWeaponChanged.Remove(EquippedWeaponChangedDelegateHandle);
 		}
+		if (WeaponSlotsChangedDelegateHandle.IsValid())
+		{
+			EquipmentComponent->OnWeaponSlotsChanged.Remove(WeaponSlotsChangedDelegateHandle);
+		}
 	}
 
 	EquippedWeaponChangedDelegateHandle.Reset();
+	WeaponSlotsChangedDelegateHandle.Reset();
 	BoundEquipmentComponent.Reset();
 }
 
@@ -474,7 +483,7 @@ void AMyPlayerController::RefreshInventoryUI()
 {
 	if (InventoryWidget)
 	{
-		InventoryWidget->RefreshInventoryItems(BoundInventoryComponent.Get());
+		InventoryWidget->RefreshInventoryState(BoundInventoryComponent.Get(), BoundEquipmentComponent.Get());
 	}
 }
 
@@ -492,6 +501,12 @@ void AMyPlayerController::OnEquippedWeaponChanged()
 {
 	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
 	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+	RefreshInventoryUI();
+}
+
+void AMyPlayerController::OnWeaponSlotsChanged()
+{
+	RefreshInventoryUI();
 }
 
 void AMyPlayerController::OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)

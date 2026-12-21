@@ -30,6 +30,8 @@ public:
 
 	bool AssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId);
 	bool ClearSlot(int32 InSlotIndex);
+	void RequestAssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId);
+	void RequestClearSlot(int32 InSlotIndex);
 	bool ActivateSlot(int32 InSlotIndex);
 	void RequestActivateSlot(int32 InSlotIndex);
 
@@ -42,6 +44,15 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	UFUNCTION(Server, Reliable)
+	void ServerAssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerClearSlot(int32 InSlotIndex);
+
+	UFUNCTION(Server, Reliable)
+	void ServerActivateSlot(int32 InSlotIndex);
+
 	UFUNCTION()
 	void OnRep_EquippedWeapon();
 

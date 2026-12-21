@@ -128,6 +128,30 @@ AMyPlayerCharacter::AMyPlayerCharacter()
 	{
 		InputConfig.InventoryAction = InventoryActionAsset.Object;
 	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot1ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot1.IA_WeaponSlot1"));
+	if (WeaponSlot1ActionAsset.Succeeded())
+	{
+		InputConfig.WeaponSlot1Action = WeaponSlot1ActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot2ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot2.IA_WeaponSlot2"));
+	if (WeaponSlot2ActionAsset.Succeeded())
+	{
+		InputConfig.WeaponSlot2Action = WeaponSlot2ActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot3ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot3.IA_WeaponSlot3"));
+	if (WeaponSlot3ActionAsset.Succeeded())
+	{
+		InputConfig.WeaponSlot3Action = WeaponSlot3ActionAsset.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot4ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot4.IA_WeaponSlot4"));
+	if (WeaponSlot4ActionAsset.Succeeded())
+	{
+		InputConfig.WeaponSlot4Action = WeaponSlot4ActionAsset.Object;
+	}
 }
 
 AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
@@ -201,11 +225,19 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 		return;
 	}
 
+	const bool bHasEquippedWeapon = EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr;
+	if (bHasEquippedWeapon && UnarmedAttackMontage != nullptr && AnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+	{
+		StopAnimMontage(UnarmedAttackMontage);
+		BufferedUnarmedAttackSectionName = NAME_None;
+		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
+	}
+
 	static const FName UseEquippedLocomotionPropertyName(TEXT("UseEquippedLocomotion"));
 	if (const FBoolProperty* UseEquippedLocomotionProperty = FindFProperty<FBoolProperty>(
 			AnimInstance->GetClass(), UseEquippedLocomotionPropertyName))
 	{
-		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(AnimInstance, EquipmentComponent->GetEquippedWeapon() != nullptr);
+		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(AnimInstance, bHasEquippedWeapon);
 	}
 }
 
@@ -259,6 +291,30 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 					InputConfig.DefaultMappingContext->MapKey(InputConfig.InventoryAction, EKeys::Tab);
 				}
 
+				if (InputConfig.WeaponSlot1Action &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot1Action) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot1Action, EKeys::One);
+				}
+
+				if (InputConfig.WeaponSlot2Action &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot2Action) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot2Action, EKeys::Two);
+				}
+
+				if (InputConfig.WeaponSlot3Action &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot3Action) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot3Action, EKeys::Three);
+				}
+
+				if (InputConfig.WeaponSlot4Action &&
+					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot4Action) == false)
+				{
+					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot4Action, EKeys::Four);
+				}
+
 				InputSubsystem->AddMappingContext(InputConfig.DefaultMappingContext, 0);
 			}
 
@@ -306,6 +362,26 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		if (InputConfig.InventoryAction)
 		{
 			EnhancedInputComponent->BindAction(InputConfig.InventoryAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InventoryInput);
+		}
+
+		if (InputConfig.WeaponSlot1Action)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot1Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot1Input);
+		}
+
+		if (InputConfig.WeaponSlot2Action)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot2Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot2Input);
+		}
+
+		if (InputConfig.WeaponSlot3Action)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot3Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot3Input);
+		}
+
+		if (InputConfig.WeaponSlot4Action)
+		{
+			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot4Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot4Input);
 		}
 	}
 }
@@ -419,6 +495,44 @@ void AMyPlayerCharacter::InventoryInput()
 	{
 		MyPlayerController->ToggleInventory();
 	}
+}
+
+void AMyPlayerCharacter::WeaponSlot1Input()
+{
+	SelectWeaponSlotInput(0);
+}
+
+void AMyPlayerCharacter::WeaponSlot2Input()
+{
+	SelectWeaponSlotInput(1);
+}
+
+void AMyPlayerCharacter::WeaponSlot3Input()
+{
+	SelectWeaponSlotInput(2);
+}
+
+void AMyPlayerCharacter::WeaponSlot4Input()
+{
+	SelectWeaponSlotInput(3);
+}
+
+void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
+{
+	if (IsAlive() == false || EquipmentComponent == nullptr)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	EquipmentComponent->RequestActivateSlot(InSlotIndex);
 }
 
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()

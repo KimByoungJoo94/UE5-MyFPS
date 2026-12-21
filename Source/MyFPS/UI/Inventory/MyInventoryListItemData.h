@@ -12,4 +12,7 @@ class MYFPS_API UMyInventoryListItemData : public UObject
 public:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
 	FMyInventoryItem Item;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	int32 AssignedSlotIndex = INDEX_NONE;
 };

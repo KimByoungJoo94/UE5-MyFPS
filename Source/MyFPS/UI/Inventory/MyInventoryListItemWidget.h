@@ -15,8 +15,10 @@ class MYFPS_API UMyInventoryListItemWidget : public UUserWidget, public IUserObj
 	GENERATED_BODY()
 
 public:
+	void SetInventoryEntry(const FMyInventoryItem& InItem, int32 InAssignedSlotIndex = INDEX_NONE);
 	void SetInventoryItem(const FMyInventoryItem& InItem);
 	const FMyInventoryItem& GetInventoryItem() const { return CachedItem; }
+	int32 GetAssignedSlotIndex() const { return CachedAssignedSlotIndex; }
 
 protected:
 	virtual void NativeConstruct() override;
@@ -46,5 +48,6 @@ protected:
 
 private:
 	FMyInventoryItem CachedItem;
+	int32 CachedAssignedSlotIndex = INDEX_NONE;
 	bool bCachedSelected = false;
 };

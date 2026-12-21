@@ -49,6 +49,11 @@ private:
 	void PrimaryAttackInput();
 	void InteractInput();
 	void InventoryInput();
+	void WeaponSlot1Input();
+	void WeaponSlot2Input();
+	void WeaponSlot3Input();
+	void WeaponSlot4Input();
+	void SelectWeaponSlotInput(int32 InSlotIndex);
 	void StartOrQueueUnarmedAttack();
 	static FName GetNextUnarmedAttackSectionName(FName InCurrentSectionName);
 

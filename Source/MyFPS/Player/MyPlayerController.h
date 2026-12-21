@@ -61,6 +61,7 @@ private:
 	void OnHealthAttributeChanged(const FOnAttributeChangeData& InChangeData);
 	void OnMaxHealthAttributeChanged(const FOnAttributeChangeData& InChangeData);
 	void OnEquippedWeaponChanged();
+	void OnWeaponSlotsChanged();
 	void OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
 	void OnInventoryChanged();
 
@@ -85,6 +86,7 @@ private:
 
 	TWeakObjectPtr<UMyEquipmentComponent> BoundEquipmentComponent;
 	FDelegateHandle EquippedWeaponChangedDelegateHandle;
+	FDelegateHandle WeaponSlotsChangedDelegateHandle;
 
 	TWeakObjectPtr<AMyWeapon> BoundWeapon;
 	FDelegateHandle WeaponAmmoChangedDelegateHandle;

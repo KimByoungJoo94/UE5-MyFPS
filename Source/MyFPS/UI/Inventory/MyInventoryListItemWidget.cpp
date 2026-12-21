@@ -10,11 +10,17 @@
 #include "UI/Inventory/MyInventoryListItemData.h"
 #include "Weapon/MyWeapon.h"
 
-void UMyInventoryListItemWidget::SetInventoryItem(const FMyInventoryItem& InItem)
+void UMyInventoryListItemWidget::SetInventoryEntry(const FMyInventoryItem& InItem, int32 InAssignedSlotIndex)
 {
 	CachedItem = InItem;
+	CachedAssignedSlotIndex = InAssignedSlotIndex;
 	RefreshEntryVisual();
 	BP_OnInventoryItemUpdated(CachedItem);
+}
+
+void UMyInventoryListItemWidget::SetInventoryItem(const FMyInventoryItem& InItem)
+{
+	SetInventoryEntry(InItem, INDEX_NONE);
 }
 
 void UMyInventoryListItemWidget::NativeConstruct()
@@ -51,11 +57,11 @@ void UMyInventoryListItemWidget::NativeOnListItemObjectSet(UObject* ListItemObje
 
 	if (const UMyInventoryListItemData* ItemDataObject = Cast<UMyInventoryListItemData>(ListItemObject))
 	{
-		SetInventoryItem(ItemDataObject->Item);
+		SetInventoryEntry(ItemDataObject->Item, ItemDataObject->AssignedSlotIndex);
 	}
 	else
 	{
-		SetInventoryItem(FMyInventoryItem());
+		SetInventoryEntry(FMyInventoryItem(), INDEX_NONE);
 	}
 }
 
@@ -64,6 +70,7 @@ void UMyInventoryListItemWidget::NativeOnEntryReleased()
 	IUserObjectListEntry::NativeOnEntryReleased();
 
 	bCachedSelected = false;
+	CachedAssignedSlotIndex = INDEX_NONE;
 	CachedItem = FMyInventoryItem();
 	RefreshSelectionHighlight(false);
 }
@@ -125,13 +132,17 @@ void UMyInventoryListItemWidget::RefreshEntryVisual()
 		{
 			const AMyWeapon* WeaponDefaults = RowData->WeaponClass ? RowData->WeaponClass.GetDefaultObject() : nullptr;
 			const int32 MaxAmmo = WeaponDefaults ? WeaponDefaults->GetMaxMagazineAmmo() : 0;
-			if (MaxAmmo > 0)
+			const FString AmmoString = (MaxAmmo > 0)
+				? FString::Printf(TEXT("%d / %d"), CachedItem.SavedAmmo, MaxAmmo)
+				: FString(TEXT("Weapon"));
+
+			if (CachedAssignedSlotIndex != INDEX_NONE)
 			{
-				ItemCountText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), CachedItem.SavedAmmo, MaxAmmo)));
+				ItemCountText->SetText(FText::FromString(FString::Printf(TEXT("[Slot %d]  %s"), CachedAssignedSlotIndex + 1, *AmmoString)));
 			}
 			else
 			{
-				ItemCountText->SetText(FText::FromString(TEXT("Weapon")));
+				ItemCountText->SetText(FText::FromString(AmmoString));
 			}
 		}
 		else
