@@ -4,7 +4,10 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMesh.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -26,11 +29,41 @@
 #include "Item/MyFieldItem.h"
 #include "Player/MyPlayerController.h"
 #include "Player/MyPlayerState.h"
+#include "Weapon/MyWeapon.h"
 
 AMyPlayerCharacter::AMyPlayerCharacter()
 {
+	GetMesh()->SetOwnerNoSee(true);
+	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+
+	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonMesh"));
+	FirstPersonMesh->SetupAttachment(GetMesh());
+	FirstPersonMesh->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+	FirstPersonMesh->SetOnlyOwnerSee(true);
+	FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	FirstPersonMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	FirstPersonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonMesh->SetGenerateOverlapEvents(false);
+	FirstPersonMesh->SetCastShadow(false);
+
+	static const ConstructorHelpers::FObjectFinder<USkeletalMesh> DefaultCharacterMeshAsset(
+		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+	if (DefaultCharacterMeshAsset.Succeeded())
+	{
+		FirstPersonMesh->SetSkeletalMeshAsset(DefaultCharacterMeshAsset.Object);
+	}
+
+	static ConstructorHelpers::FClassFinder<UAnimInstance> DefaultCharacterAnimBPClass(
+		TEXT("/Game/MyFPS/Character/Animation/ABP_PlayerCharacter"));
+	if (DefaultCharacterAnimBPClass.Succeeded())
+	{
+		DefaultFirstPersonAnimClass = DefaultCharacterAnimBPClass.Class;
+		DefaultThirdPersonAnimClass = DefaultCharacterAnimBPClass.Class;
+		FirstPersonMesh->SetAnimInstanceClass(DefaultCharacterAnimBPClass.Class);
+	}
+
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraComponent"));
-	CameraComponent->SetupAttachment(GetMesh(), FName(TEXT("head")));
+	CameraComponent->SetupAttachment(FirstPersonMesh, FName(TEXT("head")));
 	CameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
 	CameraComponent->SetRelativeScale3D(FVector::OneVector);
 	CameraComponent->SetAbsolute(false, false, false);
@@ -208,42 +241,198 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 	return BestFieldItem;
 }
 
+void AMyPlayerCharacter::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	EnsureDualMeshSetup();
+}
+
+void AMyPlayerCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	EnsureDualMeshSetup();
+}
+
 void AMyPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	EnsureDualMeshSetup();
+
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->VisibilityBasedAnimTickOption = IsLocallyControlled()
+			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	}
+
+	CachedDefaultThirdPersonAnimClass = DefaultThirdPersonAnimClass
+		? DefaultThirdPersonAnimClass
+		: (GetMesh() ? TSubclassOf<UAnimInstance>(GetMesh()->GetAnimClass()) : nullptr);
+	CachedDefaultFirstPersonAnimClass = DefaultFirstPersonAnimClass
+		? DefaultFirstPersonAnimClass
+		: (FirstPersonMesh && FirstPersonMesh->GetAnimClass()
+			? TSubclassOf<UAnimInstance>(FirstPersonMesh->GetAnimClass())
+			: CachedDefaultThirdPersonAnimClass);
+
+	if (FirstPersonMesh && FirstPersonMesh->GetAnimClass() == nullptr && CachedDefaultFirstPersonAnimClass)
+	{
+		FirstPersonMesh->SetAnimInstanceClass(CachedDefaultFirstPersonAnimClass);
+	}
+
 	EquipmentComponent->OnEquippedWeaponChanged.AddUObject(this, &ThisClass::RefreshEquipmentAnimation);
-	GetMesh()->OnAnimInitialized.AddDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+	if (GetMesh())
+	{
+		GetMesh()->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+	}
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+	}
 	RefreshEquipmentAnimation();
 }
 
-void AMyPlayerCharacter::RefreshEquipmentAnimation()
+void AMyPlayerCharacter::EnsureDualMeshSetup()
 {
-	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	if (AnimInstance == nullptr)
+	if (USkeletalMeshComponent* ThirdPersonMesh = GetMesh())
+	{
+		ThirdPersonMesh->SetOwnerNoSee(true);
+		ThirdPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	}
+
+	if (FirstPersonMesh)
+	{
+		if (GetMesh() && FirstPersonMesh->GetAttachParent() != GetMesh())
+		{
+			FirstPersonMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+		FirstPersonMesh->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		FirstPersonMesh->SetOnlyOwnerSee(true);
+		FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+		FirstPersonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FirstPersonMesh->SetGenerateOverlapEvents(false);
+		FirstPersonMesh->SetCastShadow(false);
+
+		if (FirstPersonMesh->GetSkeletalMeshAsset() == nullptr && GetMesh() && GetMesh()->GetSkeletalMeshAsset() != nullptr)
+		{
+			FirstPersonMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
+		}
+
+		if (FirstPersonMesh->GetAnimClass() == nullptr)
+		{
+			if (DefaultFirstPersonAnimClass)
+			{
+				FirstPersonMesh->SetAnimInstanceClass(DefaultFirstPersonAnimClass);
+			}
+			else if (GetMesh() && GetMesh()->GetAnimClass())
+			{
+				FirstPersonMesh->SetAnimInstanceClass(GetMesh()->GetAnimClass());
+			}
+		}
+	}
+
+	if (CameraComponent && FirstPersonMesh)
+	{
+		static const FName HeadSocketName(TEXT("head"));
+		if (CameraComponent->GetAttachParent() != FirstPersonMesh || CameraComponent->GetAttachSocketName() != HeadSocketName)
+		{
+			CameraComponent->AttachToComponent(FirstPersonMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, HeadSocketName);
+			CameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
+		}
+	}
+}
+
+void AMyPlayerCharacter::ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped)
+{
+	if (InAnimInstance == nullptr)
 	{
 		return;
 	}
 
-	const bool bHasEquippedWeapon = EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr;
-	if (bHasEquippedWeapon && UnarmedAttackMontage != nullptr && AnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+	static const FName UseEquippedLocomotionPropertyName(TEXT("UseEquippedLocomotion"));
+	if (const FBoolProperty* UseEquippedLocomotionProperty = FindFProperty<FBoolProperty>(
+			InAnimInstance->GetClass(), UseEquippedLocomotionPropertyName))
 	{
-		StopAnimMontage(UnarmedAttackMontage);
+		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(InAnimInstance, bInEquipped);
+	}
+}
+
+void AMyPlayerCharacter::RefreshEquipmentAnimation()
+{
+	AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
+	const bool bHasEquippedWeapon = IsValid(EquippedWeapon);
+
+	if (bHasEquippedWeapon)
+	{
+		EquippedWeapon->AttachMeshesToCharacter(this);
+	}
+
+	const TSubclassOf<UAnimInstance> TargetThirdPersonAnimClass =
+		(bHasEquippedWeapon && EquippedWeapon->GetThirdPersonAnimInstanceClass())
+			? EquippedWeapon->GetThirdPersonAnimInstanceClass()
+			: CachedDefaultThirdPersonAnimClass;
+
+	const TSubclassOf<UAnimInstance> TargetFirstPersonAnimClass =
+		(bHasEquippedWeapon && EquippedWeapon->GetFirstPersonAnimInstanceClass())
+			? EquippedWeapon->GetFirstPersonAnimInstanceClass()
+			: CachedDefaultFirstPersonAnimClass;
+
+	if (GetMesh() && TargetThirdPersonAnimClass && GetMesh()->GetAnimClass() != TargetThirdPersonAnimClass)
+	{
+		GetMesh()->SetAnimInstanceClass(TargetThirdPersonAnimClass);
+	}
+
+	if (FirstPersonMesh && TargetFirstPersonAnimClass && FirstPersonMesh->GetAnimClass() != TargetFirstPersonAnimClass)
+	{
+		FirstPersonMesh->SetAnimInstanceClass(TargetFirstPersonAnimClass);
+	}
+
+	UAnimInstance* ThirdPersonAnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh ? FirstPersonMesh->GetAnimInstance() : nullptr;
+
+	if (bHasEquippedWeapon && UnarmedAttackMontage != nullptr)
+	{
+		if (ThirdPersonAnimInstance && ThirdPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+		{
+			StopAnimMontage(UnarmedAttackMontage);
+		}
+		if (FirstPersonAnimInstance && FirstPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+		{
+			FirstPersonAnimInstance->Montage_Stop(0.15f, UnarmedAttackMontage);
+		}
 		BufferedUnarmedAttackSectionName = NAME_None;
 		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
 	}
 
-	static const FName UseEquippedLocomotionPropertyName(TEXT("UseEquippedLocomotion"));
-	if (const FBoolProperty* UseEquippedLocomotionProperty = FindFProperty<FBoolProperty>(
-			AnimInstance->GetClass(), UseEquippedLocomotionPropertyName))
+	ApplyEquippedLocomotionFlag(ThirdPersonAnimInstance, bHasEquippedWeapon);
+	ApplyEquippedLocomotionFlag(FirstPersonAnimInstance, bHasEquippedWeapon);
+}
+
+void AMyPlayerCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+
+	EnsureDualMeshSetup();
+	if (FirstPersonMesh)
 	{
-		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(AnimInstance, bHasEquippedWeapon);
+		FirstPersonMesh->VisibilityBasedAnimTickOption = IsLocallyControlled()
+			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	}
 }
 
 void AMyPlayerCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
+
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->VisibilityBasedAnimTickOption = IsLocallyControlled()
+			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
+			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	}
 
 	InitializeAbilitySystem();
 }
@@ -553,6 +742,14 @@ void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
 		if (UnarmedAttackMontage->IsValidSectionName(FirstUnarmedAttackSectionName))
 		{
 			PlayAnimMontage(UnarmedAttackMontage, 1.0f, FirstUnarmedAttackSectionName);
+			if (FirstPersonMesh)
+			{
+				if (UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh->GetAnimInstance())
+				{
+					FirstPersonAnimInstance->Montage_Play(UnarmedAttackMontage, 1.0f);
+					FirstPersonAnimInstance->Montage_JumpToSection(FirstUnarmedAttackSectionName, UnarmedAttackMontage);
+				}
+			}
 		}
 
 		return;
@@ -597,6 +794,16 @@ void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnima
 	if (UnarmedAttackMontage->IsValidSectionName(NextSectionName))
 	{
 		AnimInstance->Montage_JumpToSection(NextSectionName, UnarmedAttackMontage);
+		if (FirstPersonMesh)
+		{
+			if (UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh->GetAnimInstance())
+			{
+				if (FirstPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+				{
+					FirstPersonAnimInstance->Montage_JumpToSection(NextSectionName, UnarmedAttackMontage);
+				}
+			}
+		}
 	}
 }
 

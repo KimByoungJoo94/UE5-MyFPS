@@ -10,6 +10,7 @@
 #include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
 #include "Item/MyFieldItem.h"
+#include "Player/MyPlayerCameraManager.h"
 #include "Player/MyPlayerState.h"
 #include "UI/Inventory/MyInventoryWidget.h"
 #include "UI/MyPlayerHUDWidget.h"
@@ -17,6 +18,7 @@
 
 AMyPlayerController::AMyPlayerController()
 {
+	PlayerCameraManagerClass = AMyPlayerCameraManager::StaticClass();
 	PlayerHUDWidgetClass = UMyPlayerHUDWidget::StaticClass();
 	InventoryWidgetClass = UMyInventoryWidget::StaticClass();
 }

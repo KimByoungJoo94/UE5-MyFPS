@@ -6,12 +6,14 @@
 
 class AMyFieldItem;
 class UAbilitySystemComponent;
+class UAnimInstance;
 class UAnimMontage;
 class UAnimSequenceBase;
 class UCameraComponent;
 class UInputComponent;
 class UMyEquipmentComponent;
 class UMyInventoryComponent;
+class USkeletalMeshComponent;
 struct FInputActionValue;
 
 UCLASS()
@@ -23,6 +25,8 @@ public:
 	AMyPlayerCharacter();
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return InitializedAbilitySystemComponent.Get(); }
+	virtual USkeletalMeshComponent* GetFirstPersonMesh() const override { return FirstPersonMesh; }
+	UCameraComponent* GetFirstPersonCameraComponent() const { return CameraComponent; }
 	UMyInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 	UMyEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
 
@@ -30,7 +34,10 @@ public:
 	void TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID);
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
+	virtual void PawnClientRestart() override;
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
@@ -41,6 +48,9 @@ protected:
 	void UninitializeAbilitySystem();
 
 private:
+	void EnsureDualMeshSetup();
+	static void ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped);
+
 	UFUNCTION()
 	void RefreshEquipmentAnimation();
 
@@ -60,7 +70,10 @@ private:
 private:
 	TWeakObjectPtr<UAbilitySystemComponent> InitializedAbilitySystemComponent;
 
-	UPROPERTY(VisibleAnywhere, Category = "Camera")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mesh", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USkeletalMeshComponent> FirstPersonMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCameraComponent> CameraComponent;
 
 	UPROPERTY(VisibleAnywhere, Category = "Inventory")
@@ -72,8 +85,20 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	FMyPlayerInputConfig InputConfig;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	TSubclassOf<UAnimInstance> DefaultFirstPersonAnimClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	TSubclassOf<UAnimInstance> DefaultThirdPersonAnimClass;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TObjectPtr<UAnimMontage> UnarmedAttackMontage;
+
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> CachedDefaultFirstPersonAnimClass;
+
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> CachedDefaultThirdPersonAnimClass;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;

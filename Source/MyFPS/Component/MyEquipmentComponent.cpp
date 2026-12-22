@@ -332,6 +332,14 @@ void UMyEquipmentComponent::RequestActivateSlot(int32 InSlotIndex)
 
 void UMyEquipmentComponent::OnRep_EquippedWeapon()
 {
+	if (IsValid(EquippedWeapon))
+	{
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			EquippedWeapon->AttachMeshesToCharacter(OwnerCharacter);
+		}
+	}
+
 	OnEquippedWeaponChanged.Broadcast();
 }
 
@@ -381,7 +389,7 @@ AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> In
 {
 	AActor* OwnerActor = GetOwner();
 	const AMyWeapon* WeaponDefaults = InWeaponClass ? InWeaponClass.GetDefaultObject() : nullptr;
-	const ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
+	ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
 	USkeletalMeshComponent* OwnerMeshComponent = OwnerCharacter ? OwnerCharacter->GetMesh() :
 		(OwnerActor ? OwnerActor->FindComponentByClass<USkeletalMeshComponent>() : nullptr);
 	if (OwnerActor == nullptr || WeaponDefaults == nullptr || OwnerMeshComponent == nullptr)
@@ -401,19 +409,30 @@ AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> In
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	AMyWeapon* NewWeapon = GetWorld()->SpawnActor<AMyWeapon>(
-		InWeaponClass, OwnerMeshComponent->GetSocketTransform(EquipSocketName), SpawnParameters);
+		InWeaponClass, OwnerActor->GetActorTransform(), SpawnParameters);
 	if (IsValid(NewWeapon) == false)
 	{
 		return nullptr;
 	}
 
-	if (NewWeapon->AttachToComponent(OwnerMeshComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, EquipSocketName) == false)
+	if (OwnerCharacter)
+	{
+		if (NewWeapon->AttachMeshesToCharacter(OwnerCharacter) == false)
+		{
+			NewWeapon->Destroy();
+			return nullptr;
+		}
+	}
+	else if (NewWeapon->AttachToComponent(OwnerMeshComponent, FAttachmentTransformRules::SnapToTargetNotIncludingScale, EquipSocketName) == false)
 	{
 		NewWeapon->Destroy();
 		return nullptr;
 	}
+	else
+	{
+		NewWeapon->SetActorRelativeTransform(NewWeapon->GetEquipRelativeTransform());
+	}
 
-	NewWeapon->SetActorRelativeTransform(NewWeapon->GetEquipRelativeTransform());
 	NewWeapon->InitializeAmmo(InInitialAmmo);
 	return NewWeapon;
 }
@@ -435,6 +454,7 @@ void UMyEquipmentComponent::UnequipCurrentWeapon()
 
 	if (IsValid(EquippedWeapon))
 	{
+		EquippedWeapon->DetachMeshesFromCharacter();
 		EquippedWeapon->Destroy();
 		EquippedWeapon = nullptr;
 	}

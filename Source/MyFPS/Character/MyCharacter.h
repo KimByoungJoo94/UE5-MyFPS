@@ -6,6 +6,7 @@
 
 class UAbilitySystemComponent;
 class UMyHealthAttributeSet;
+class USkeletalMeshComponent;
 
 UCLASS(Abstract)
 class MYFPS_API AMyCharacter : public ACharacter, public IAbilitySystemInterface
@@ -16,6 +17,7 @@ public:
 	AMyCharacter();
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return nullptr; }
+	virtual USkeletalMeshComponent* GetFirstPersonMesh() const { return nullptr; }
 	const UMyHealthAttributeSet* GetHealthAttributeSet() const;
 
 	float GetHealth() const;

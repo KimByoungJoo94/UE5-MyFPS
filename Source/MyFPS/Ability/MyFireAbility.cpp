@@ -5,7 +5,9 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
 #include "CollisionQueryParams.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -170,6 +172,23 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 		if (MontageTask)
 		{
 			MontageTask->ReadyForActivation();
+		}
+	}
+
+	if (CurrentActorInfo->IsLocallyControlled())
+	{
+		if (const AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(CurrentActorInfo->AvatarActor.Get()))
+		{
+			if (USkeletalMeshComponent* FirstPersonMesh = AvatarCharacter->GetFirstPersonMesh())
+			{
+				if (UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh->GetAnimInstance())
+				{
+					if (UAnimMontage* FirstPersonMontage = Weapon->GetFirstPersonFireMontage())
+					{
+						FirstPersonAnimInstance->Montage_Play(FirstPersonMontage, 1.0f);
+					}
+				}
+			}
 		}
 	}
 

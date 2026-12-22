@@ -5,9 +5,12 @@
 #include "Templates/SubclassOf.h"
 #include "MyWeapon.generated.h"
 
+class ACharacter;
+class UAnimInstance;
 class UAnimMontage;
 class UGameplayAbility;
 class UGameplayEffect;
+class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
 
@@ -22,12 +25,21 @@ public:
 	AMyWeapon();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnRep_Owner() override;
 
-	USkeletalMeshComponent* GetWeaponMeshComponent() const { return WeaponMeshComponent; }
+	USkeletalMeshComponent* GetFirstPersonMeshComponent() const { return FirstPersonMeshComponent; }
+	USkeletalMeshComponent* GetThirdPersonMeshComponent() const { return ThirdPersonMeshComponent; }
+	USkeletalMeshComponent* GetWeaponMeshComponent() const { return ThirdPersonMeshComponent; }
+
 	const FText& GetWeaponDisplayName() const { return WeaponDisplayName; }
+	FName GetFirstPersonEquipSocketName() const { return FirstPersonEquipSocketName; }
 	FName GetEquipSocketName() const { return EquipSocketName; }
+	const FTransform& GetFirstPersonEquipRelativeTransform() const { return FirstPersonEquipRelativeTransform; }
 	const FTransform& GetEquipRelativeTransform() const { return EquipRelativeTransform; }
 	FVector GetMuzzleLocation() const;
+
+	bool AttachMeshesToCharacter(ACharacter* InCharacter);
+	void DetachMeshesFromCharacter();
 
 	int32 GetCurrentAmmo() const { return CurrentAmmo; }
 	int32 GetMaxMagazineAmmo() const { return MaxMagazineAmmo; }
@@ -39,6 +51,9 @@ public:
 
 	TSubclassOf<UGameplayAbility> GetFireAbilityClass() const { return FireAbilityClass; }
 	TSubclassOf<UGameplayEffect> GetDamageGameplayEffectClass() const { return DamageGameplayEffectClass; }
+	TSubclassOf<UAnimInstance> GetFirstPersonAnimInstanceClass() const { return FirstPersonAnimInstanceClass; }
+	TSubclassOf<UAnimInstance> GetThirdPersonAnimInstanceClass() const { return ThirdPersonAnimInstanceClass; }
+	UAnimMontage* GetFirstPersonFireMontage() const { return FirstPersonFireMontage ? FirstPersonFireMontage.Get() : CharacterFireMontage.Get(); }
 	UAnimMontage* GetCharacterFireMontage() const { return CharacterFireMontage; }
 
 	bool ConsumeAmmo(int32 InAmount = 1);
@@ -55,6 +70,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
 	UFUNCTION()
@@ -62,10 +78,22 @@ private:
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Weapon")
-	TObjectPtr<USkeletalMeshComponent> WeaponMeshComponent;
+	TObjectPtr<USceneComponent> RootSceneComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USkeletalMeshComponent> FirstPersonMeshComponent;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USkeletalMeshComponent> ThirdPersonMeshComponent;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FText WeaponDisplayName;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Equipment")
+	FName FirstPersonEquipSocketName = FName(TEXT("HandGrip_R"));
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Equipment")
+	FTransform FirstPersonEquipRelativeTransform = FTransform::Identity;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Equipment")
 	FName EquipSocketName = FName(TEXT("HandGrip_R"));
@@ -96,6 +124,15 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
 	TSubclassOf<UGameplayEffect> DamageGameplayEffectClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	TSubclassOf<UAnimInstance> FirstPersonAnimInstanceClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	TSubclassOf<UAnimInstance> ThirdPersonAnimInstanceClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
+	TObjectPtr<UAnimMontage> FirstPersonFireMontage;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
 	TObjectPtr<UAnimMontage> CharacterFireMontage;

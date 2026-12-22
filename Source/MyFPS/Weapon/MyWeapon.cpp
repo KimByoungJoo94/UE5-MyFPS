@@ -1,10 +1,15 @@
 #include "Weapon/MyWeapon.h"
 
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
@@ -12,6 +17,7 @@
 #include "UObject/ConstructorHelpers.h"
 
 #include "Ability/MyFireAbility.h"
+#include "Character/MyCharacter.h"
 #include "Effect/MyDamageGameplayEffect.h"
 
 #define LOCTEXT_NAMESPACE "MyWeapon"
@@ -22,15 +28,31 @@ AMyWeapon::AMyWeapon()
 	bNetUseOwnerRelevancy = true;
 	SetReplicateMovement(true);
 
-	WeaponMeshComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("WeaponMeshComponent"));
-	SetRootComponent(WeaponMeshComponent);
-	WeaponMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	WeaponMeshComponent->SetGenerateOverlapEvents(false);
+	RootSceneComponent = CreateDefaultSubobject<USceneComponent>(TEXT("RootSceneComponent"));
+	SetRootComponent(RootSceneComponent);
+
+	FirstPersonMeshComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonMeshComponent"));
+	FirstPersonMeshComponent->SetupAttachment(RootSceneComponent);
+	FirstPersonMeshComponent->SetOnlyOwnerSee(true);
+	FirstPersonMeshComponent->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	FirstPersonMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	FirstPersonMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonMeshComponent->SetGenerateOverlapEvents(false);
+	FirstPersonMeshComponent->SetCastShadow(false);
+
+	ThirdPersonMeshComponent = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ThirdPersonMeshComponent"));
+	ThirdPersonMeshComponent->SetupAttachment(RootSceneComponent);
+	ThirdPersonMeshComponent->SetOwnerNoSee(true);
+	ThirdPersonMeshComponent->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	ThirdPersonMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	ThirdPersonMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ThirdPersonMeshComponent->SetGenerateOverlapEvents(false);
 
 	static const ConstructorHelpers::FObjectFinder<USkeletalMesh> PistolMeshAsset(TEXT("/Game/Weapons/Pistol/Meshes/SKM_Pistol.SKM_Pistol"));
 	if (PistolMeshAsset.Succeeded())
 	{
-		WeaponMeshComponent->SetSkeletalMeshAsset(PistolMeshAsset.Object);
+		FirstPersonMeshComponent->SetSkeletalMeshAsset(PistolMeshAsset.Object);
+		ThirdPersonMeshComponent->SetSkeletalMeshAsset(PistolMeshAsset.Object);
 	}
 
 	static const ConstructorHelpers::FObjectFinder<UAnimMontage> PistolFireMontageAsset(
@@ -63,6 +85,31 @@ void AMyWeapon::BeginPlay()
 		bAmmoInitialized = true;
 		OnRep_CurrentAmmo();
 	}
+
+	if (HasAuthority() == false)
+	{
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			AttachMeshesToCharacter(OwnerCharacter);
+		}
+	}
+}
+
+void AMyWeapon::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	DetachMeshesFromCharacter();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMyWeapon::OnRep_Owner()
+{
+	Super::OnRep_Owner();
+
+	if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		AttachMeshesToCharacter(OwnerCharacter);
+	}
 }
 
 void AMyWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -72,11 +119,95 @@ void AMyWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(AMyWeapon, CurrentAmmo);
 }
 
+bool AMyWeapon::AttachMeshesToCharacter(ACharacter* InCharacter)
+{
+	if (IsValid(InCharacter) == false)
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent* ThirdPersonCharMesh = InCharacter->GetMesh();
+	if (ThirdPersonCharMesh == nullptr || ThirdPersonMeshComponent == nullptr)
+	{
+		return false;
+	}
+
+	AttachToActor(InCharacter, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+	const FName ResolvedThirdPersonSocket = ThirdPersonCharMesh->DoesSocketExist(EquipSocketName)
+		? EquipSocketName
+		: NAME_None;
+	ThirdPersonMeshComponent->AttachToComponent(
+		ThirdPersonCharMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ResolvedThirdPersonSocket);
+	ThirdPersonMeshComponent->SetRelativeTransform(EquipRelativeTransform);
+
+	const AMyCharacter* MyCharacter = Cast<AMyCharacter>(InCharacter);
+	USkeletalMeshComponent* FirstPersonCharMesh = MyCharacter ? MyCharacter->GetFirstPersonMesh() : nullptr;
+	if (FirstPersonMeshComponent)
+	{
+		if (FirstPersonCharMesh)
+		{
+			const FName ResolvedFirstPersonSocket = FirstPersonCharMesh->DoesSocketExist(FirstPersonEquipSocketName)
+				? FirstPersonEquipSocketName
+				: NAME_None;
+			FirstPersonMeshComponent->SetHiddenInGame(false);
+			FirstPersonMeshComponent->AttachToComponent(
+				FirstPersonCharMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ResolvedFirstPersonSocket);
+			FirstPersonMeshComponent->SetRelativeTransform(FirstPersonEquipRelativeTransform);
+		}
+		else
+		{
+			FirstPersonMeshComponent->SetHiddenInGame(true);
+		}
+	}
+
+	return true;
+}
+
+void AMyWeapon::DetachMeshesFromCharacter()
+{
+	if (FirstPersonMeshComponent && FirstPersonMeshComponent->GetAttachParent() != RootSceneComponent)
+	{
+		if (RootSceneComponent)
+		{
+			FirstPersonMeshComponent->AttachToComponent(RootSceneComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		}
+		else
+		{
+			FirstPersonMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		}
+	}
+
+	if (ThirdPersonMeshComponent && ThirdPersonMeshComponent->GetAttachParent() != RootSceneComponent)
+	{
+		if (RootSceneComponent)
+		{
+			ThirdPersonMeshComponent->AttachToComponent(RootSceneComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		}
+		else
+		{
+			ThirdPersonMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		}
+	}
+}
+
 FVector AMyWeapon::GetMuzzleLocation() const
 {
-	if (WeaponMeshComponent && WeaponMeshComponent->DoesSocketExist(MuzzleSocketName))
+	const APawn* OwnerPawn = GetInstigator() ? GetInstigator() : Cast<APawn>(GetOwner());
+	const bool bUseFirstPersonMesh = OwnerPawn && OwnerPawn->IsLocallyControlled() &&
+		FirstPersonMeshComponent && FirstPersonMeshComponent->bHiddenInGame == false;
+
+	USkeletalMeshComponent* ActiveMesh = bUseFirstPersonMesh
+		? FirstPersonMeshComponent.Get()
+		: ThirdPersonMeshComponent.Get();
+	if (ActiveMesh == nullptr)
 	{
-		return WeaponMeshComponent->GetSocketLocation(MuzzleSocketName);
+		ActiveMesh = ThirdPersonMeshComponent ? ThirdPersonMeshComponent.Get() : FirstPersonMeshComponent.Get();
+	}
+
+	if (ActiveMesh && ActiveMesh->DoesSocketExist(MuzzleSocketName))
+	{
+		return ActiveMesh->GetSocketLocation(MuzzleSocketName);
 	}
 
 	return GetActorLocation();
