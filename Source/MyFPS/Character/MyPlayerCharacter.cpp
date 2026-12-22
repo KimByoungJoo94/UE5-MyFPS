@@ -14,7 +14,6 @@
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
-#include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Math/RotationMatrix.h"
 #include "Math/UnrealMathUtility.h"
@@ -26,9 +25,13 @@
 #include "Common/MyGameplayTags.h"
 #include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
+#include "Data/DataAsset/MyPlayerInputDataAsset.h"
+#include "Data/DataAsset/MyWeaponAnimDataAsset.h"
 #include "Item/MyFieldItem.h"
+#include "MyFPS.h"
 #include "Player/MyPlayerController.h"
 #include "Player/MyPlayerState.h"
+#include "Subsystem/MyGameDataSubsystem.h"
 #include "Weapon/MyWeapon.h"
 
 AMyPlayerCharacter::AMyPlayerCharacter()
@@ -53,13 +56,20 @@ AMyPlayerCharacter::AMyPlayerCharacter()
 		FirstPersonMesh->SetSkeletalMeshAsset(DefaultCharacterMeshAsset.Object);
 	}
 
-	static ConstructorHelpers::FClassFinder<UAnimInstance> DefaultCharacterAnimBPClass(
-		TEXT("/Game/MyFPS/Character/Animation/ABP_PlayerCharacter"));
-	if (DefaultCharacterAnimBPClass.Succeeded())
+	static ConstructorHelpers::FClassFinder<UAnimInstance> DefaultFirstPersonAnimBPClass(
+		TEXT("/Game/FirstPerson/Anims/ABP_FP_Copy"));
+	if (DefaultFirstPersonAnimBPClass.Succeeded())
 	{
-		DefaultFirstPersonAnimClass = DefaultCharacterAnimBPClass.Class;
-		DefaultThirdPersonAnimClass = DefaultCharacterAnimBPClass.Class;
-		FirstPersonMesh->SetAnimInstanceClass(DefaultCharacterAnimBPClass.Class);
+		FirstPersonMesh->SetAnimInstanceClass(DefaultFirstPersonAnimBPClass.Class);
+	}
+	else
+	{
+		static ConstructorHelpers::FClassFinder<UAnimInstance> FallbackCharacterAnimBPClass(
+			TEXT("/Game/MyFPS/Character/Animation/ABP_PlayerCharacter"));
+		if (FallbackCharacterAnimBPClass.Succeeded())
+		{
+			FirstPersonMesh->SetAnimInstanceClass(FallbackCharacterAnimBPClass.Class);
+		}
 	}
 
 	CameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("CameraComponent"));
@@ -107,84 +117,6 @@ AMyPlayerCharacter::AMyPlayerCharacter()
 
 	InventoryComponent = CreateDefaultSubobject<UMyInventoryComponent>(TEXT("InventoryComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UMyEquipmentComponent>(TEXT("EquipmentComponent"));
-
-	static const ConstructorHelpers::FObjectFinder<UInputMappingContext> DefaultMappingContextAsset(TEXT("/Game/Input/IMC_Default.IMC_Default"));
-	if (DefaultMappingContextAsset.Succeeded())
-	{
-		InputConfig.DefaultMappingContext = DefaultMappingContextAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputMappingContext> MouseLookMappingContextAsset(TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"));
-	if (MouseLookMappingContextAsset.Succeeded())
-	{
-		InputConfig.MouseLookMappingContext = MouseLookMappingContextAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> MoveActionAsset(TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
-	if (MoveActionAsset.Succeeded())
-	{
-		InputConfig.MoveAction = MoveActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> LookActionAsset(TEXT("/Game/Input/Actions/IA_Look.IA_Look"));
-	if (LookActionAsset.Succeeded())
-	{
-		InputConfig.LookAction = LookActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> MouseLookActionAsset(TEXT("/Game/Input/Actions/IA_MouseLook.IA_MouseLook"));
-	if (MouseLookActionAsset.Succeeded())
-	{
-		InputConfig.MouseLookAction = MouseLookActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> JumpActionAsset(TEXT("/Game/Input/Actions/IA_Jump.IA_Jump"));
-	if (JumpActionAsset.Succeeded())
-	{
-		InputConfig.JumpAction = JumpActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> PrimaryAttackActionAsset(TEXT("/Game/MyFPS/Input/IA_PrimaryAttack.IA_PrimaryAttack"));
-	if (PrimaryAttackActionAsset.Succeeded())
-	{
-		InputConfig.PrimaryAttackAction = PrimaryAttackActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> InteractActionAsset(TEXT("/Game/MyFPS/Input/IA_Interact.IA_Interact"));
-	if (InteractActionAsset.Succeeded())
-	{
-		InputConfig.InteractAction = InteractActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> InventoryActionAsset(TEXT("/Game/MyFPS/Input/IA_Inventory.IA_Inventory"));
-	if (InventoryActionAsset.Succeeded())
-	{
-		InputConfig.InventoryAction = InventoryActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot1ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot1.IA_WeaponSlot1"));
-	if (WeaponSlot1ActionAsset.Succeeded())
-	{
-		InputConfig.WeaponSlot1Action = WeaponSlot1ActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot2ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot2.IA_WeaponSlot2"));
-	if (WeaponSlot2ActionAsset.Succeeded())
-	{
-		InputConfig.WeaponSlot2Action = WeaponSlot2ActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot3ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot3.IA_WeaponSlot3"));
-	if (WeaponSlot3ActionAsset.Succeeded())
-	{
-		InputConfig.WeaponSlot3Action = WeaponSlot3ActionAsset.Object;
-	}
-
-	static const ConstructorHelpers::FObjectFinder<UInputAction> WeaponSlot4ActionAsset(TEXT("/Game/MyFPS/Input/IA_WeaponSlot4.IA_WeaponSlot4"));
-	if (WeaponSlot4ActionAsset.Succeeded())
-	{
-		InputConfig.WeaponSlot4Action = WeaponSlot4ActionAsset.Object;
-	}
 }
 
 AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
@@ -268,14 +200,10 @@ void AMyPlayerCharacter::BeginPlay()
 			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	}
 
-	CachedDefaultThirdPersonAnimClass = DefaultThirdPersonAnimClass
-		? DefaultThirdPersonAnimClass
-		: (GetMesh() ? TSubclassOf<UAnimInstance>(GetMesh()->GetAnimClass()) : nullptr);
-	CachedDefaultFirstPersonAnimClass = DefaultFirstPersonAnimClass
-		? DefaultFirstPersonAnimClass
-		: (FirstPersonMesh && FirstPersonMesh->GetAnimClass()
-			? TSubclassOf<UAnimInstance>(FirstPersonMesh->GetAnimClass())
-			: CachedDefaultThirdPersonAnimClass);
+	CachedDefaultThirdPersonAnimClass = GetMesh() ? TSubclassOf<UAnimInstance>(GetMesh()->GetAnimClass()) : nullptr;
+	CachedDefaultFirstPersonAnimClass = (FirstPersonMesh && FirstPersonMesh->GetAnimClass())
+		? TSubclassOf<UAnimInstance>(FirstPersonMesh->GetAnimClass())
+		: CachedDefaultThirdPersonAnimClass;
 
 	if (FirstPersonMesh && FirstPersonMesh->GetAnimClass() == nullptr && CachedDefaultFirstPersonAnimClass)
 	{
@@ -320,16 +248,9 @@ void AMyPlayerCharacter::EnsureDualMeshSetup()
 			FirstPersonMesh->SetSkeletalMeshAsset(GetMesh()->GetSkeletalMeshAsset());
 		}
 
-		if (FirstPersonMesh->GetAnimClass() == nullptr)
+		if (FirstPersonMesh->GetAnimClass() == nullptr && GetMesh() && GetMesh()->GetAnimClass())
 		{
-			if (DefaultFirstPersonAnimClass)
-			{
-				FirstPersonMesh->SetAnimInstanceClass(DefaultFirstPersonAnimClass);
-			}
-			else if (GetMesh() && GetMesh()->GetAnimClass())
-			{
-				FirstPersonMesh->SetAnimInstanceClass(GetMesh()->GetAnimClass());
-			}
+			FirstPersonMesh->SetAnimInstanceClass(GetMesh()->GetAnimClass());
 		}
 	}
 
@@ -342,6 +263,22 @@ void AMyPlayerCharacter::EnsureDualMeshSetup()
 			CameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
 		}
 	}
+}
+
+UAnimMontage* AMyPlayerCharacter::ResolveUnarmedAttackMontage() const
+{
+	if (const UMyWeaponAnimDataAsset* WeaponAnimDataAsset = UMyGameDataSubsystem::FindDataAsset<UMyWeaponAnimDataAsset>(this))
+	{
+		if (const FMyWeaponAnimSet* UnarmedSet = WeaponAnimDataAsset->FindAnimSet(MyGameplayTags::Weapon_Type_Unarmed))
+		{
+			if (UnarmedSet->ThirdPersonFireMontage)
+			{
+				return UnarmedSet->ThirdPersonFireMontage;
+			}
+		}
+	}
+
+	return UnarmedAttackMontage;
 }
 
 void AMyPlayerCharacter::ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped)
@@ -361,22 +298,37 @@ void AMyPlayerCharacter::ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstan
 
 void AMyPlayerCharacter::RefreshEquipmentAnimation()
 {
+	if (bIsRefreshingEquipmentAnimation)
+	{
+		return;
+	}
+
+	TGuardValue<bool> RefreshGuard(bIsRefreshingEquipmentAnimation, true);
+
 	AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
 	const bool bHasEquippedWeapon = IsValid(EquippedWeapon);
+	const bool bWeaponActorChanged = (PreviousEquippedWeapon.Get() != EquippedWeapon);
+	PreviousEquippedWeapon = EquippedWeapon;
 
 	if (bHasEquippedWeapon)
 	{
 		EquippedWeapon->AttachMeshesToCharacter(this);
 	}
 
+	const UMyWeaponAnimDataAsset* WeaponAnimDataAsset = UMyGameDataSubsystem::FindDataAsset<UMyWeaponAnimDataAsset>(this);
+	const FGameplayTag ActiveWeaponTag = bHasEquippedWeapon
+		? EquippedWeapon->GetWeaponTypeTag()
+		: MyGameplayTags::Weapon_Type_Unarmed;
+	const FMyWeaponAnimSet* ActiveAnimSet = WeaponAnimDataAsset ? WeaponAnimDataAsset->FindAnimSet(ActiveWeaponTag) : nullptr;
+
 	const TSubclassOf<UAnimInstance> TargetThirdPersonAnimClass =
-		(bHasEquippedWeapon && EquippedWeapon->GetThirdPersonAnimInstanceClass())
-			? EquippedWeapon->GetThirdPersonAnimInstanceClass()
+		(ActiveAnimSet && ActiveAnimSet->ThirdPersonAnimClass)
+			? ActiveAnimSet->ThirdPersonAnimClass
 			: CachedDefaultThirdPersonAnimClass;
 
 	const TSubclassOf<UAnimInstance> TargetFirstPersonAnimClass =
-		(bHasEquippedWeapon && EquippedWeapon->GetFirstPersonAnimInstanceClass())
-			? EquippedWeapon->GetFirstPersonAnimInstanceClass()
+		(ActiveAnimSet && ActiveAnimSet->FirstPersonAnimClass)
+			? ActiveAnimSet->FirstPersonAnimClass
 			: CachedDefaultFirstPersonAnimClass;
 
 	if (GetMesh() && TargetThirdPersonAnimClass && GetMesh()->GetAnimClass() != TargetThirdPersonAnimClass)
@@ -392,15 +344,16 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 	UAnimInstance* ThirdPersonAnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
 	UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh ? FirstPersonMesh->GetAnimInstance() : nullptr;
 
-	if (bHasEquippedWeapon && UnarmedAttackMontage != nullptr)
+	UAnimMontage* ActiveUnarmedMontage = ResolveUnarmedAttackMontage();
+	if (bHasEquippedWeapon && ActiveUnarmedMontage != nullptr)
 	{
-		if (ThirdPersonAnimInstance && ThirdPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+		if (ThirdPersonAnimInstance && ThirdPersonAnimInstance->Montage_IsPlaying(ActiveUnarmedMontage))
 		{
-			StopAnimMontage(UnarmedAttackMontage);
+			StopAnimMontage(ActiveUnarmedMontage);
 		}
-		if (FirstPersonAnimInstance && FirstPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
+		if (FirstPersonAnimInstance && FirstPersonAnimInstance->Montage_IsPlaying(ActiveUnarmedMontage))
 		{
-			FirstPersonAnimInstance->Montage_Stop(0.15f, UnarmedAttackMontage);
+			FirstPersonAnimInstance->Montage_Stop(0.15f, ActiveUnarmedMontage);
 		}
 		BufferedUnarmedAttackSectionName = NAME_None;
 		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
@@ -408,6 +361,25 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 
 	ApplyEquippedLocomotionFlag(ThirdPersonAnimInstance, bHasEquippedWeapon);
 	ApplyEquippedLocomotionFlag(FirstPersonAnimInstance, bHasEquippedWeapon);
+
+	if (bWeaponActorChanged && bHasEquippedWeapon)
+	{
+		if (ThirdPersonAnimInstance)
+		{
+			if (UAnimMontage* ThirdPersonEquipMontage = EquippedWeapon->GetThirdPersonEquipMontage())
+			{
+				ThirdPersonAnimInstance->Montage_Play(ThirdPersonEquipMontage, 1.0f);
+			}
+		}
+
+		if (IsLocallyControlled() && FirstPersonAnimInstance)
+		{
+			if (UAnimMontage* FirstPersonEquipMontage = EquippedWeapon->GetFirstPersonEquipMontage())
+			{
+				FirstPersonAnimInstance->Montage_Play(FirstPersonEquipMontage, 1.0f);
+			}
+		}
+	}
 }
 
 void AMyPlayerCharacter::PawnClientRestart()
@@ -462,115 +434,86 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
+	const UMyPlayerInputDataAsset* InputDataAsset = UMyGameDataSubsystem::FindDataAsset<UMyPlayerInputDataAsset>(this);
+	if (InputDataAsset == nullptr)
+	{
+		UE_LOG(LogMyFPS, Warning, TEXT("AMyPlayerCharacter::SetupPlayerInputComponent: UMyPlayerInputDataAsset not found in GameDataSubsystem."));
+		return;
+	}
+
 	if (APlayerController* PlayerController = GetController<APlayerController>())
 	{
 		if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
 		{
-			if (InputConfig.DefaultMappingContext)
+			if (InputDataAsset->DefaultMappingContext)
 			{
-				if (InputConfig.InteractAction &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.InteractAction) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.InteractAction, EKeys::E);
-				}
-
-				if (InputConfig.InventoryAction &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.InventoryAction) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.InventoryAction, EKeys::Tab);
-				}
-
-				if (InputConfig.WeaponSlot1Action &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot1Action) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot1Action, EKeys::One);
-				}
-
-				if (InputConfig.WeaponSlot2Action &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot2Action) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot2Action, EKeys::Two);
-				}
-
-				if (InputConfig.WeaponSlot3Action &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot3Action) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot3Action, EKeys::Three);
-				}
-
-				if (InputConfig.WeaponSlot4Action &&
-					InputConfig.DefaultMappingContext->HasMappingForInputAction(InputConfig.WeaponSlot4Action) == false)
-				{
-					InputConfig.DefaultMappingContext->MapKey(InputConfig.WeaponSlot4Action, EKeys::Four);
-				}
-
-				InputSubsystem->AddMappingContext(InputConfig.DefaultMappingContext, 0);
+				InputSubsystem->AddMappingContext(InputDataAsset->DefaultMappingContext, 0);
 			}
 
-			if (InputConfig.MouseLookMappingContext)
+			if (InputDataAsset->MouseLookMappingContext)
 			{
-				InputSubsystem->AddMappingContext(InputConfig.MouseLookMappingContext, 0);
+				InputSubsystem->AddMappingContext(InputDataAsset->MouseLookMappingContext, 0);
 			}
 		}
 	}
 
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		if (InputConfig.MoveAction)
+		if (InputDataAsset->MoveAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.MoveAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->MoveAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::MoveInput);
 		}
 
-		if (InputConfig.LookAction)
+		if (InputDataAsset->LookAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.LookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->LookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
 		}
 
-		if (InputConfig.MouseLookAction)
+		if (InputDataAsset->MouseLookAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.MouseLookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->MouseLookAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::LookInput);
 		}
 
-		if (InputConfig.JumpAction)
+		if (InputDataAsset->JumpAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
-			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-			EnhancedInputComponent->BindAction(InputConfig.JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
+			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
 		}
 
-		if (InputConfig.PrimaryAttackAction)
+		if (InputDataAsset->PrimaryAttackAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::PrimaryAttackInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::PrimaryAttackInput);
 		}
 
-		if (InputConfig.InteractAction)
+		if (InputDataAsset->InteractAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.InteractAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InteractInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->InteractAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InteractInput);
 		}
 
-		if (InputConfig.InventoryAction)
+		if (InputDataAsset->InventoryAction)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.InventoryAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InventoryInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->InventoryAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InventoryInput);
 		}
 
-		if (InputConfig.WeaponSlot1Action)
+		if (InputDataAsset->WeaponSlot1Action)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot1Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot1Input);
+			EnhancedInputComponent->BindAction(InputDataAsset->WeaponSlot1Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot1Input);
 		}
 
-		if (InputConfig.WeaponSlot2Action)
+		if (InputDataAsset->WeaponSlot2Action)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot2Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot2Input);
+			EnhancedInputComponent->BindAction(InputDataAsset->WeaponSlot2Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot2Input);
 		}
 
-		if (InputConfig.WeaponSlot3Action)
+		if (InputDataAsset->WeaponSlot3Action)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot3Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot3Input);
+			EnhancedInputComponent->BindAction(InputDataAsset->WeaponSlot3Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot3Input);
 		}
 
-		if (InputConfig.WeaponSlot4Action)
+		if (InputDataAsset->WeaponSlot4Action)
 		{
-			EnhancedInputComponent->BindAction(InputConfig.WeaponSlot4Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot4Input);
+			EnhancedInputComponent->BindAction(InputDataAsset->WeaponSlot4Action, ETriggerEvent::Started, this, &AMyPlayerCharacter::WeaponSlot4Input);
 		}
 	}
 }
@@ -726,30 +669,23 @@ void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
 
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
 {
+	UAnimMontage* ActiveUnarmedMontage = ResolveUnarmedAttackMontage();
 	UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance();
-	if (UnarmedAttackMontage == nullptr || AnimInstance == nullptr)
+	if (ActiveUnarmedMontage == nullptr || AnimInstance == nullptr)
 	{
 		return;
 	}
 
-	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(UnarmedAttackMontage);
+	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(ActiveUnarmedMontage);
 	if (MontageInstance == nullptr)
 	{
 		BufferedUnarmedAttackSectionName = NAME_None;
 		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
 
 		const FName& FirstUnarmedAttackSectionName(TEXT("Attack_01"));
-		if (UnarmedAttackMontage->IsValidSectionName(FirstUnarmedAttackSectionName))
+		if (ActiveUnarmedMontage->IsValidSectionName(FirstUnarmedAttackSectionName))
 		{
-			PlayAnimMontage(UnarmedAttackMontage, 1.0f, FirstUnarmedAttackSectionName);
-			if (FirstPersonMesh)
-			{
-				if (UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh->GetAnimInstance())
-				{
-					FirstPersonAnimInstance->Montage_Play(UnarmedAttackMontage, 1.0f);
-					FirstPersonAnimInstance->Montage_JumpToSection(FirstUnarmedAttackSectionName, UnarmedAttackMontage);
-				}
-			}
+			PlayAnimMontage(ActiveUnarmedMontage, 1.0f, FirstUnarmedAttackSectionName);
 		}
 
 		return;
@@ -765,8 +701,9 @@ void AMyPlayerCharacter::StartOrQueueUnarmedAttack()
 
 void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID)
 {
-	if (UnarmedAttackMontage == nullptr ||
-		InAnimation != UnarmedAttackMontage ||
+	UAnimMontage* ActiveUnarmedMontage = ResolveUnarmedAttackMontage();
+	if (ActiveUnarmedMontage == nullptr ||
+		InAnimation != ActiveUnarmedMontage ||
 		BufferedUnarmedAttackMontageInstanceID != InMontageInstanceID ||
 		BufferedUnarmedAttackSectionName.IsNone())
 	{
@@ -779,7 +716,7 @@ void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnima
 		return;
 	}
 
-	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(UnarmedAttackMontage);
+	const FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(ActiveUnarmedMontage);
 	if (MontageInstance == nullptr ||
 		MontageInstance->GetInstanceID() != InMontageInstanceID ||
 		MontageInstance->GetCurrentSection() != BufferedUnarmedAttackSectionName)
@@ -791,19 +728,9 @@ void AMyPlayerCharacter::TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnima
 	BufferedUnarmedAttackSectionName = NAME_None;
 	BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
 
-	if (UnarmedAttackMontage->IsValidSectionName(NextSectionName))
+	if (ActiveUnarmedMontage->IsValidSectionName(NextSectionName))
 	{
-		AnimInstance->Montage_JumpToSection(NextSectionName, UnarmedAttackMontage);
-		if (FirstPersonMesh)
-		{
-			if (UAnimInstance* FirstPersonAnimInstance = FirstPersonMesh->GetAnimInstance())
-			{
-				if (FirstPersonAnimInstance->Montage_IsPlaying(UnarmedAttackMontage))
-				{
-					FirstPersonAnimInstance->Montage_JumpToSection(NextSectionName, UnarmedAttackMontage);
-				}
-			}
-		}
+		AnimInstance->Montage_JumpToSection(NextSectionName, ActiveUnarmedMontage);
 	}
 }
 

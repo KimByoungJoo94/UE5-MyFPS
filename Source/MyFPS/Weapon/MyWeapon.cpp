@@ -18,7 +18,10 @@
 
 #include "Ability/MyFireAbility.h"
 #include "Character/MyCharacter.h"
+#include "Common/MyGameplayTags.h"
+#include "Data/DataAsset/MyWeaponAnimDataAsset.h"
 #include "Effect/MyDamageGameplayEffect.h"
+#include "Subsystem/MyGameDataSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MyWeapon"
 
@@ -55,13 +58,6 @@ AMyWeapon::AMyWeapon()
 		ThirdPersonMeshComponent->SetSkeletalMeshAsset(PistolMeshAsset.Object);
 	}
 
-	static const ConstructorHelpers::FObjectFinder<UAnimMontage> PistolFireMontageAsset(
-		TEXT("/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Fire_Montage.MM_Pistol_Fire_Montage"));
-	if (PistolFireMontageAsset.Succeeded())
-	{
-		CharacterFireMontage = PistolFireMontageAsset.Object;
-	}
-
 	static const ConstructorHelpers::FObjectFinder<USoundBase> DefaultFireSoundAsset(
 		TEXT("/Game/Weapons/GrenadeLauncher/Audio/FirstPersonTemplateWeaponFire02.FirstPersonTemplateWeaponFire02"));
 	if (DefaultFireSoundAsset.Succeeded())
@@ -69,6 +65,7 @@ AMyWeapon::AMyWeapon()
 		FireSound = DefaultFireSoundAsset.Object;
 	}
 
+	WeaponTypeTag = MyGameplayTags::Weapon_Type_Pistol;
 	WeaponDisplayName = LOCTEXT("DefaultWeaponName", "Pistol");
 	FireAbilityClass = UMyFireAbility::StaticClass();
 	DamageGameplayEffectClass = UMyDamageGameplayEffect::StaticClass();
@@ -211,6 +208,64 @@ FVector AMyWeapon::GetMuzzleLocation() const
 	}
 
 	return GetActorLocation();
+}
+
+const FMyWeaponAnimSet* AMyWeapon::ResolveWeaponAnimSet() const
+{
+	const UMyWeaponAnimDataAsset* WeaponAnimDataAsset = UMyGameDataSubsystem::FindDataAsset<UMyWeaponAnimDataAsset>(this);
+	return WeaponAnimDataAsset ? WeaponAnimDataAsset->FindAnimSet(WeaponTypeTag) : nullptr;
+}
+
+TSubclassOf<UAnimInstance> AMyWeapon::GetFirstPersonAnimInstanceClass() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? AnimSet->FirstPersonAnimClass : nullptr;
+}
+
+TSubclassOf<UAnimInstance> AMyWeapon::GetThirdPersonAnimInstanceClass() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? AnimSet->ThirdPersonAnimClass : nullptr;
+}
+
+UAnimMontage* AMyWeapon::GetFirstPersonEquipMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	if (AnimSet == nullptr)
+	{
+		return nullptr;
+	}
+
+	return AnimSet->FirstPersonEquipMontage ? AnimSet->FirstPersonEquipMontage.Get() : AnimSet->ThirdPersonEquipMontage.Get();
+}
+
+UAnimMontage* AMyWeapon::GetThirdPersonEquipMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? AnimSet->ThirdPersonEquipMontage.Get() : nullptr;
+}
+
+UAnimMontage* AMyWeapon::GetFirstPersonFireMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	if (AnimSet == nullptr)
+	{
+		return nullptr;
+	}
+
+	return AnimSet->FirstPersonFireMontage ? AnimSet->FirstPersonFireMontage.Get() : AnimSet->ThirdPersonFireMontage.Get();
+}
+
+UAnimMontage* AMyWeapon::GetCharacterFireMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? AnimSet->ThirdPersonFireMontage.Get() : nullptr;
+}
+
+float AMyWeapon::GetEquipDuration() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? FMath::Max(0.05f, AnimSet->EquipDuration) : 0.35f;
 }
 
 bool AMyWeapon::ConsumeAmmo(int32 InAmount)

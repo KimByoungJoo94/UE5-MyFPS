@@ -1,10 +1,10 @@
 ﻿#pragma once
 
 #include "MyCharacter.h"
-#include "Input/MyPlayerInputConfig.h"
 #include "MyPlayerCharacter.generated.h"
 
 class AMyFieldItem;
+class AMyWeapon;
 class UAbilitySystemComponent;
 class UAnimInstance;
 class UAnimMontage;
@@ -49,6 +49,7 @@ protected:
 
 private:
 	void EnsureDualMeshSetup();
+	UAnimMontage* ResolveUnarmedAttackMontage() const;
 	static void ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped);
 
 	UFUNCTION()
@@ -82,15 +83,6 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Equipment")
 	TObjectPtr<UMyEquipmentComponent> EquipmentComponent;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
-	FMyPlayerInputConfig InputConfig;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Animation")
-	TSubclassOf<UAnimInstance> DefaultFirstPersonAnimClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Animation")
-	TSubclassOf<UAnimInstance> DefaultThirdPersonAnimClass;
-
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TObjectPtr<UAnimMontage> UnarmedAttackMontage;
 
@@ -99,6 +91,9 @@ private:
 
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> CachedDefaultThirdPersonAnimClass;
+
+	TWeakObjectPtr<AMyWeapon> PreviousEquippedWeapon;
+	bool bIsRefreshingEquipmentAnimation = false;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;

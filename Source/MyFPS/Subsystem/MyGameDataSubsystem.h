@@ -18,6 +18,14 @@ public:
 	static UMyGameDataSubsystem* Get(const UObject* InWorldContextObject);
 
 	template <typename T>
+	static const T* FindDataAsset(const UObject* InWorldContextObject)
+	{
+		static_assert(TIsDerivedFrom<T, UDataAsset>::IsDerived, "T must derive from UDataAsset.");
+		const UMyGameDataSubsystem* Subsystem = Get(InWorldContextObject);
+		return Subsystem ? Subsystem->GetDataAsset<T>() : nullptr;
+	}
+
+	template <typename T>
 	static const UDataTable* FindDataTable(const UObject* InWorldContextObject)
 	{
 		static_assert(TIsDerivedFrom<T, FTableRowBase>::IsDerived, "T must derive from FTableRowBase.");

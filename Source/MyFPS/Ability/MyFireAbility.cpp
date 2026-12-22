@@ -28,6 +28,7 @@ UMyFireAbility::UMyFireAbility()
 
 	ActivationOwnedTags.AddTag(MyGameplayTags::State_Weapon_Firing);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Firing);
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Equipping);
 }
 
 bool UMyFireAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

@@ -2,6 +2,7 @@
 
 #include "Engine/NetSerialization.h"
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
 #include "MyWeapon.generated.h"
 
@@ -13,6 +14,7 @@ class UGameplayEffect;
 class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
+struct FMyWeaponAnimSet;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWeaponAmmoChanged, int32 /*InCurrentAmmo*/, int32 /*InMaxAmmo*/);
 
@@ -31,6 +33,7 @@ public:
 	USkeletalMeshComponent* GetThirdPersonMeshComponent() const { return ThirdPersonMeshComponent; }
 	USkeletalMeshComponent* GetWeaponMeshComponent() const { return ThirdPersonMeshComponent; }
 
+	const FGameplayTag& GetWeaponTypeTag() const { return WeaponTypeTag; }
 	const FText& GetWeaponDisplayName() const { return WeaponDisplayName; }
 	FName GetFirstPersonEquipSocketName() const { return FirstPersonEquipSocketName; }
 	FName GetEquipSocketName() const { return EquipSocketName; }
@@ -51,10 +54,15 @@ public:
 
 	TSubclassOf<UGameplayAbility> GetFireAbilityClass() const { return FireAbilityClass; }
 	TSubclassOf<UGameplayEffect> GetDamageGameplayEffectClass() const { return DamageGameplayEffectClass; }
-	TSubclassOf<UAnimInstance> GetFirstPersonAnimInstanceClass() const { return FirstPersonAnimInstanceClass; }
-	TSubclassOf<UAnimInstance> GetThirdPersonAnimInstanceClass() const { return ThirdPersonAnimInstanceClass; }
-	UAnimMontage* GetFirstPersonFireMontage() const { return FirstPersonFireMontage ? FirstPersonFireMontage.Get() : CharacterFireMontage.Get(); }
-	UAnimMontage* GetCharacterFireMontage() const { return CharacterFireMontage; }
+
+	const FMyWeaponAnimSet* ResolveWeaponAnimSet() const;
+	TSubclassOf<UAnimInstance> GetFirstPersonAnimInstanceClass() const;
+	TSubclassOf<UAnimInstance> GetThirdPersonAnimInstanceClass() const;
+	UAnimMontage* GetFirstPersonEquipMontage() const;
+	UAnimMontage* GetThirdPersonEquipMontage() const;
+	UAnimMontage* GetFirstPersonFireMontage() const;
+	UAnimMontage* GetCharacterFireMontage() const;
+	float GetEquipDuration() const;
 
 	bool ConsumeAmmo(int32 InAmount = 1);
 	void InitializeAmmo(int32 InAmmo);
@@ -85,6 +93,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USkeletalMeshComponent> ThirdPersonMeshComponent;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (Categories = "Weapon.Type", AllowPrivateAccess = "true"))
+	FGameplayTag WeaponTypeTag;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FText WeaponDisplayName;
@@ -124,18 +135,6 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
 	TSubclassOf<UGameplayEffect> DamageGameplayEffectClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
-	TSubclassOf<UAnimInstance> FirstPersonAnimInstanceClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
-	TSubclassOf<UAnimInstance> ThirdPersonAnimInstanceClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
-	TObjectPtr<UAnimMontage> FirstPersonFireMontage;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation")
-	TObjectPtr<UAnimMontage> CharacterFireMontage;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Audio")
 	TObjectPtr<USoundBase> FireSound;
