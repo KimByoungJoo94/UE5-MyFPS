@@ -10,6 +10,7 @@
 #include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
 #include "Item/MyFieldItem.h"
+#include "Manager/MyCheatManager.h"
 #include "Player/MyPlayerCameraManager.h"
 #include "Player/MyPlayerState.h"
 #include "UI/Inventory/MyInventoryWidget.h"
@@ -21,6 +22,18 @@ AMyPlayerController::AMyPlayerController()
 	PlayerCameraManagerClass = AMyPlayerCameraManager::StaticClass();
 	PlayerHUDWidgetClass = UMyPlayerHUDWidget::StaticClass();
 	InventoryWidgetClass = UMyInventoryWidget::StaticClass();
+#if UE_WITH_CHEAT_MANAGER
+	CheatClass = UMyCheatManager::StaticClass();
+#endif
+}
+
+void AMyPlayerController::AddCheats(bool bForce)
+{
+#if UE_WITH_CHEAT_MANAGER
+	Super::AddCheats(true);
+#else
+	Super::AddCheats(bForce);
+#endif
 }
 
 void AMyPlayerController::PlayerTick(float DeltaTime)

@@ -5,6 +5,7 @@
 #include "Components/TextBlock.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Manager/MyCheatManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "MyTitlePlayerController"
@@ -13,6 +14,9 @@ AMyTitlePlayerController::AMyTitlePlayerController()
 {
 	static const ConstructorHelpers::FClassFinder<UUserWidget> WidgetClass(TEXT("/Game/MyFPS/UI/Title/WBP_Title"));
 	TitleWidgetClass = WidgetClass.Class;
+#if UE_WITH_CHEAT_MANAGER
+	CheatClass = UMyCheatManager::StaticClass();
+#endif
 }
 
 void AMyTitlePlayerController::BeginPlay()

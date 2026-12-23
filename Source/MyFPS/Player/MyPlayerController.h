@@ -19,6 +19,7 @@ class MYFPS_API AMyPlayerController : public APlayerController
 public:
 	AMyPlayerController();
 
+	virtual void AddCheats(bool bForce = false) override;
 	virtual void PlayerTick(float DeltaTime) override;
 
 	UMyPlayerHUDWidget* GetPlayerHUDWidget() const { return PlayerHUDWidget; }
