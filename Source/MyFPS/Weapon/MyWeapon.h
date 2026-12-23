@@ -41,6 +41,13 @@ public:
 	const FTransform& GetEquipRelativeTransform() const { return EquipRelativeTransform; }
 	FVector GetMuzzleLocation() const;
 
+	FName GetAimSightSocketName() const { return AimSightSocketName; }
+	float GetAimFieldOfView() const { return AimFieldOfView; }
+	float GetAimFirstPersonFieldOfView() const { return AimFirstPersonFieldOfView; }
+	float GetAimInterpSpeed() const { return AimInterpSpeed; }
+	bool TryGetFirstPersonAimTransform(FTransform& OutTransform) const;
+	void SetAimVisualAlpha(float InAimAlpha);
+
 	bool AttachMeshesToCharacter(ACharacter* InCharacter);
 	void DetachMeshesFromCharacter();
 
@@ -115,6 +122,18 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Combat")
 	FName MuzzleSocketName = FName(TEXT("Muzzle"));
 
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim")
+	FName AimSightSocketName = FName(TEXT("ADS"));
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim", meta = (ClampMin = "20.0", ClampMax = "120.0"))
+	float AimFieldOfView = 70.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim", meta = (ClampMin = "20.0", ClampMax = "120.0"))
+	float AimFirstPersonFieldOfView = 58.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim", meta = (ClampMin = "1.0"))
+	float AimInterpSpeed = 14.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ammo", meta = (ClampMin = "1"))
 	int32 MaxMagazineAmmo = 12;
 
@@ -146,4 +165,5 @@ private:
 	float DebugTraceDuration = 1.0f;
 
 	bool bAmmoInitialized = false;
+	float LastAimVisualAlpha = -1.0f;
 };

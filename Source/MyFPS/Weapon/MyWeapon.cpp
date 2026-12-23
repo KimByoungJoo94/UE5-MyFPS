@@ -2,6 +2,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/MeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -75,6 +76,9 @@ AMyWeapon::AMyWeapon()
 void AMyWeapon::BeginPlay()
 {
 	Super::BeginPlay();
+
+	LastAimVisualAlpha = -1.0f;
+	SetAimVisualAlpha(0.0f);
 
 	if (HasAuthority() && bAmmoInitialized == false)
 	{
@@ -158,11 +162,15 @@ bool AMyWeapon::AttachMeshesToCharacter(ACharacter* InCharacter)
 		}
 	}
 
+	LastAimVisualAlpha = -1.0f;
+	SetAimVisualAlpha(0.0f);
 	return true;
 }
 
 void AMyWeapon::DetachMeshesFromCharacter()
 {
+	LastAimVisualAlpha = -1.0f;
+	SetAimVisualAlpha(0.0f);
 	if (FirstPersonMeshComponent && FirstPersonMeshComponent->GetAttachParent() != RootSceneComponent)
 	{
 		if (RootSceneComponent)
@@ -208,6 +216,50 @@ FVector AMyWeapon::GetMuzzleLocation() const
 	}
 
 	return GetActorLocation();
+}
+
+bool AMyWeapon::TryGetFirstPersonAimTransform(FTransform& OutTransform) const
+{
+	if (FirstPersonMeshComponent == nullptr || AimSightSocketName.IsNone())
+	{
+		return false;
+	}
+
+	if (FirstPersonMeshComponent->DoesSocketExist(AimSightSocketName) == false)
+	{
+		return false;
+	}
+
+	OutTransform = FirstPersonMeshComponent->GetSocketTransform(AimSightSocketName, RTS_World);
+	return true;
+}
+
+void AMyWeapon::SetAimVisualAlpha(float InAimAlpha)
+{
+	const float ClampedAlpha = FMath::Clamp(InAimAlpha, 0.0f, 1.0f);
+	if (FMath::IsNearlyEqual(LastAimVisualAlpha, ClampedAlpha, 0.002f))
+	{
+		return;
+	}
+
+	LastAimVisualAlpha = ClampedAlpha;
+
+	static const FName AimAlphaParamName(TEXT("AimAlpha"));
+	if (FirstPersonMeshComponent)
+	{
+		FirstPersonMeshComponent->SetScalarParameterValueOnMaterials(AimAlphaParamName, ClampedAlpha);
+
+		TArray<USceneComponent*> AttachedChildren;
+		FirstPersonMeshComponent->GetChildrenComponents(true, AttachedChildren);
+		for (USceneComponent* ChildComp : AttachedChildren)
+		{
+			if (UMeshComponent* ChildMeshComp = Cast<UMeshComponent>(ChildComp))
+			{
+				ChildMeshComp->SetVisibility(ClampedAlpha > 0.20f);
+				ChildMeshComp->SetScalarParameterValueOnMaterials(AimAlphaParamName, ClampedAlpha);
+			}
+		}
+	}
 }
 
 const FMyWeaponAnimSet* AMyWeapon::ResolveWeaponAnimSet() const

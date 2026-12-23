@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -173,6 +174,55 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 	return BestFieldItem;
 }
 
+void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+
+	if (IsLocallyControlled() == false)
+	{
+		return;
+	}
+
+	AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
+	FTransform AdsSocketTransform = FTransform::Identity;
+	const bool bHasValidAdsTarget = IsValid(EquippedWeapon) && EquippedWeapon->TryGetFirstPersonAimTransform(AdsSocketTransform);
+	const bool bShouldAim = bWantsToAim && bHasValidAdsTarget && CanAimCurrently();
+
+	SetAimingTagActive(bShouldAim);
+
+	const float TargetAlpha = bShouldAim ? 1.0f : 0.0f;
+	const float InterpSpeed = IsValid(EquippedWeapon) ? EquippedWeapon->GetAimInterpSpeed() : 14.0f;
+	CurrentAimAlpha = FMath::FInterpTo(CurrentAimAlpha, TargetAlpha, DeltaTime, InterpSpeed);
+
+	if (CurrentAimAlpha <= KINDA_SMALL_NUMBER || bHasValidAdsTarget == false)
+	{
+		if (IsValid(EquippedWeapon))
+		{
+			EquippedWeapon->SetAimVisualAlpha(0.0f);
+		}
+		return;
+	}
+
+	const float SmoothedAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentAimAlpha, 1.5f);
+	EquippedWeapon->SetAimVisualAlpha(SmoothedAlpha);
+
+	OutResult.Location = FMath::Lerp(OutResult.Location, AdsSocketTransform.GetLocation(), SmoothedAlpha);
+
+	FRotator TargetAdsRotation = AdsSocketTransform.Rotator();
+	TargetAdsRotation.Roll = OutResult.Rotation.Roll;
+	const FQuat BlendedRotation = FQuat::Slerp(OutResult.Rotation.Quaternion(), TargetAdsRotation.Quaternion(), SmoothedAlpha);
+	OutResult.Rotation = BlendedRotation.Rotator();
+
+	OutResult.FOV = FMath::Lerp(OutResult.FOV, EquippedWeapon->GetAimFieldOfView(), SmoothedAlpha);
+	if (OutResult.bUseFirstPersonParameters)
+	{
+		OutResult.FirstPersonFOV = FMath::Lerp(
+			OutResult.FirstPersonFOV,
+			EquippedWeapon->GetAimFirstPersonFieldOfView(),
+			SmoothedAlpha);
+	}
+}
+
 void AMyPlayerCharacter::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -308,6 +358,13 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 	AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
 	const bool bHasEquippedWeapon = IsValid(EquippedWeapon);
 	const bool bWeaponActorChanged = (PreviousEquippedWeapon.Get() != EquippedWeapon);
+	if (bWeaponActorChanged)
+	{
+		if (AMyWeapon* PrevWeapon = PreviousEquippedWeapon.Get())
+		{
+			PrevWeapon->SetAimVisualAlpha(0.0f);
+		}
+	}
 	PreviousEquippedWeapon = EquippedWeapon;
 
 	if (bHasEquippedWeapon)
@@ -362,6 +419,11 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 	ApplyEquippedLocomotionFlag(ThirdPersonAnimInstance, bHasEquippedWeapon);
 	ApplyEquippedLocomotionFlag(FirstPersonAnimInstance, bHasEquippedWeapon);
 
+	if (bWeaponActorChanged)
+	{
+		CurrentAimAlpha = 0.0f;
+	}
+
 	if (bWeaponActorChanged && bHasEquippedWeapon)
 	{
 		if (ThirdPersonAnimInstance)
@@ -392,6 +454,11 @@ void AMyPlayerCharacter::PawnClientRestart()
 		FirstPersonMesh->VisibilityBasedAnimTickOption = IsLocallyControlled()
 			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
 			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+
+		if (AController* CurrentController = GetController())
+		{
+			FirstPersonMesh->AddTickPrerequisiteActor(CurrentController);
+		}
 	}
 }
 
@@ -404,6 +471,11 @@ void AMyPlayerCharacter::PossessedBy(AController* NewController)
 		FirstPersonMesh->VisibilityBasedAnimTickOption = IsLocallyControlled()
 			? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
 			: EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+
+		if (NewController)
+		{
+			FirstPersonMesh->AddTickPrerequisiteActor(NewController);
+		}
 	}
 
 	InitializeAbilitySystem();
@@ -411,6 +483,18 @@ void AMyPlayerCharacter::PossessedBy(AController* NewController)
 
 void AMyPlayerCharacter::UnPossessed()
 {
+	bWantsToAim = false;
+	CurrentAimAlpha = 0.0f;
+	SetAimingTagActive(false);
+
+	if (FirstPersonMesh)
+	{
+		if (AController* PlayerController = GetController())
+		{
+			FirstPersonMesh->RemoveTickPrerequisiteActor(PlayerController);
+		}
+	}
+
 	UninitializeAbilitySystem();
 
 	Super::UnPossessed();
@@ -484,6 +568,13 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		if (InputDataAsset->PrimaryAttackAction)
 		{
 			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::PrimaryAttackInput);
+		}
+
+		if (InputDataAsset->AimAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->AimAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartAimInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->AimAction, ETriggerEvent::Completed, this, &AMyPlayerCharacter::StopAimInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->AimAction, ETriggerEvent::Canceled, this, &AMyPlayerCharacter::StopAimInput);
 		}
 
 		if (InputDataAsset->InteractAction)
@@ -606,6 +697,22 @@ void AMyPlayerCharacter::PrimaryAttackInput()
 	StartOrQueueUnarmedAttack();
 }
 
+void AMyPlayerCharacter::StartAimInput()
+{
+	if (CanAimCurrently() == false)
+	{
+		return;
+	}
+
+	bWantsToAim = true;
+}
+
+void AMyPlayerCharacter::StopAimInput()
+{
+	bWantsToAim = false;
+	SetAimingTagActive(false);
+}
+
 void AMyPlayerCharacter::InteractInput()
 {
 	if (IsAlive() == false)
@@ -623,6 +730,9 @@ void AMyPlayerCharacter::InteractInput()
 
 void AMyPlayerCharacter::InventoryInput()
 {
+	bWantsToAim = false;
+	SetAimingTagActive(false);
+
 	if (AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
 	{
 		MyPlayerController->ToggleInventory();
@@ -665,6 +775,58 @@ void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
 	}
 
 	EquipmentComponent->RequestActivateSlot(InSlotIndex);
+}
+
+bool AMyPlayerCharacter::CanAimCurrently() const
+{
+	if (IsAlive() == false || EquipmentComponent == nullptr || EquipmentComponent->GetEquippedWeapon() == nullptr)
+	{
+		return false;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return false;
+		}
+	}
+
+	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void AMyPlayerCharacter::SetAimingTagActive(bool bInActive)
+{
+	if (bAimingTagApplied == bInActive)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (bInActive)
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(MyGameplayTags::State_Weapon_Aiming);
+		}
+		else
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(MyGameplayTags::State_Weapon_Aiming);
+		}
+
+		bAimingTagApplied = bInActive;
+	}
+	else if (bInActive == false)
+	{
+		bAimingTagApplied = false;
+	}
 }
 
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()

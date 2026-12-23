@@ -15,6 +15,7 @@ class UMyEquipmentComponent;
 class UMyInventoryComponent;
 class USkeletalMeshComponent;
 struct FInputActionValue;
+struct FMinimalViewInfo;
 
 UCLASS()
 class MYFPS_API AMyPlayerCharacter : public AMyCharacter
@@ -29,6 +30,11 @@ public:
 	UCameraComponent* GetFirstPersonCameraComponent() const { return CameraComponent; }
 	UMyInventoryComponent* GetInventoryComponent() const { return InventoryComponent; }
 	UMyEquipmentComponent* GetEquipmentComponent() const { return EquipmentComponent; }
+
+	bool IsAiming() const { return bWantsToAim && CurrentAimAlpha > KINDA_SMALL_NUMBER; }
+	float GetAimAlpha() const { return CurrentAimAlpha; }
+
+	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	AMyFieldItem* FindBestInteractableFieldItem() const;
 	void TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID);
@@ -58,6 +64,8 @@ private:
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
 	void PrimaryAttackInput();
+	void StartAimInput();
+	void StopAimInput();
 	void InteractInput();
 	void InventoryInput();
 	void WeaponSlot1Input();
@@ -65,6 +73,8 @@ private:
 	void WeaponSlot3Input();
 	void WeaponSlot4Input();
 	void SelectWeaponSlotInput(int32 InSlotIndex);
+	bool CanAimCurrently() const;
+	void SetAimingTagActive(bool bInActive);
 	void StartOrQueueUnarmedAttack();
 	static FName GetNextUnarmedAttackSectionName(FName InCurrentSectionName);
 
@@ -94,6 +104,10 @@ private:
 
 	TWeakObjectPtr<AMyWeapon> PreviousEquippedWeapon;
 	bool bIsRefreshingEquipmentAnimation = false;
+
+	bool bWantsToAim = false;
+	bool bAimingTagApplied = false;
+	float CurrentAimAlpha = 0.0f;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
