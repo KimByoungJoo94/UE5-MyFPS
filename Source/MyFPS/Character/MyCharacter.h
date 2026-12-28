@@ -1,7 +1,7 @@
 ﻿#pragma once
 
-#include "AbilitySystemInterface.h"
 #include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
 #include "MyCharacter.generated.h"
 
 class UAbilitySystemComponent;

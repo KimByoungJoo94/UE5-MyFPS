@@ -1,7 +1,7 @@
 #pragma once
 
-#include "AbilitySystemComponent.h"
 #include "AttributeSet.h"
+#include "AbilitySystemComponent.h"
 #include "MyHealthAttributeSet.generated.h"
 
 struct FGameplayEffectModCallbackData;

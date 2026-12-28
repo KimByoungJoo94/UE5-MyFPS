@@ -222,7 +222,14 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 		}
 	}
 
-	UAbilityTask_WaitDelay* FireDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, Weapon->GetFireInterval());
+	const bool bIsRemoteServerExecution = CurrentActorInfo &&
+		CurrentActorInfo->IsNetAuthority() &&
+		CurrentActorInfo->IsLocallyControlled() == false;
+	const float EffectiveFireInterval = bIsRemoteServerExecution
+		? FMath::Max(0.01f, Weapon->GetFireInterval() * 0.85f)
+		: Weapon->GetFireInterval();
+
+	UAbilityTask_WaitDelay* FireDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, EffectiveFireInterval);
 	if (FireDelayTask)
 	{
 		FireDelayTask->OnFinish.AddDynamic(this, &ThisClass::OnFireIntervalFinished);
@@ -236,8 +243,7 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 
 void UMyFireAbility::OnFireIntervalFinished()
 {
-	const bool bReplicateEndAbility = CurrentActorInfo && CurrentActorInfo->IsNetAuthority();
-	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, bReplicateEndAbility, false);
+	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, false, false);
 }
 
 AMyWeapon* UMyFireAbility::ResolveWeapon(const FGameplayAbilityActorInfo* InActorInfo, FGameplayAbilitySpecHandle InHandle) const

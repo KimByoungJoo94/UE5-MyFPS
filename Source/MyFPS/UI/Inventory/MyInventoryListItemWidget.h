@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Blueprint/IUserObjectListEntry.h"
 #include "Blueprint/UserWidget.h"
+#include "Blueprint/IUserObjectListEntry.h"
 #include "Item/MyInventoryTypes.h"
 #include "MyInventoryListItemWidget.generated.h"
 

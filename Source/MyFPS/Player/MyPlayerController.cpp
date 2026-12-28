@@ -143,6 +143,7 @@ void AMyPlayerController::OnUnPossess()
 	UnbindFromInventoryComponent();
 	UnbindPlayerHUDFromEquipment();
 	RefreshPlayerHUDAmmo();
+	RefreshPlayerHUDFireMode();
 	RefreshPlayerHUDInteractionPrompt();
 
 	Super::OnUnPossess();
@@ -398,10 +399,13 @@ void AMyPlayerController::BindPlayerHUDToWeapon(AMyWeapon* InWeapon)
 			BoundWeapon = InWeapon;
 			WeaponAmmoChangedDelegateHandle = InWeapon->OnAmmoChanged.AddUObject(
 				this, &ThisClass::OnWeaponAmmoChanged);
+			WeaponFireModeChangedDelegateHandle = InWeapon->OnFireModeChanged.AddUObject(
+				this, &ThisClass::OnWeaponFireModeChanged);
 		}
 	}
 
 	RefreshPlayerHUDAmmo();
+	RefreshPlayerHUDFireMode();
 }
 
 void AMyPlayerController::UnbindPlayerHUDFromWeapon()
@@ -412,9 +416,14 @@ void AMyPlayerController::UnbindPlayerHUDFromWeapon()
 		{
 			Weapon->OnAmmoChanged.Remove(WeaponAmmoChangedDelegateHandle);
 		}
+		if (WeaponFireModeChangedDelegateHandle.IsValid())
+		{
+			Weapon->OnFireModeChanged.Remove(WeaponFireModeChangedDelegateHandle);
+		}
 	}
 
 	WeaponAmmoChangedDelegateHandle.Reset();
+	WeaponFireModeChangedDelegateHandle.Reset();
 	BoundWeapon.Reset();
 }
 
@@ -437,6 +446,24 @@ void AMyPlayerController::RefreshPlayerHUDAmmo()
 	else
 	{
 		PlayerHUDWidget->UpdateAmmo(false, 0, 0);
+	}
+}
+
+void AMyPlayerController::RefreshPlayerHUDFireMode()
+{
+	if (PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const AMyWeapon* Weapon = BoundWeapon.Get();
+	if (IsValid(Weapon))
+	{
+		PlayerHUDWidget->UpdateFireMode(true, Weapon->GetCurrentFireMode());
+	}
+	else
+	{
+		PlayerHUDWidget->UpdateFireMode(false, EMyWeaponFireMode::Single);
 	}
 }
 
@@ -532,6 +559,11 @@ void AMyPlayerController::OnWeaponSlotsChanged()
 void AMyPlayerController::OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
 {
 	RefreshPlayerHUDAmmo();
+}
+
+void AMyPlayerController::OnWeaponFireModeChanged(EMyWeaponFireMode InFireMode)
+{
+	RefreshPlayerHUDFireMode();
 }
 
 void AMyPlayerController::OnInventoryChanged()

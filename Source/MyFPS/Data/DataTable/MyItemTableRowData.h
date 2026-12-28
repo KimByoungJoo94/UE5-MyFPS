@@ -2,8 +2,6 @@
 
 #include "Engine/DataTable.h"
 #include "GameplayTagContainer.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/SoftObjectPtr.h"
 #include "MyItemTableRowData.generated.h"
 
 class AMyWeapon;

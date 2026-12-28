@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "Engine/DataAsset.h"
 #include "Engine/DataTable.h"
-#include "Subsystems/GameInstanceSubsystem.h"
 #include "MyGameDataSubsystem.generated.h"
 
 class IAssetRegistry;

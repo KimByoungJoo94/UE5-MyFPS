@@ -4,6 +4,7 @@
 #include "Item/MyInventoryTypes.h"
 #include "MyInventoryComponent.generated.h"
 
+enum class EMyWeaponFireMode : uint8;
 struct FGameplayTag;
 struct FMyItemTableRowData;
 
@@ -29,6 +30,7 @@ public:
 	bool RemoveItemById(int32 InInstanceId, int32 InCount = 1);
 	int32 ConsumeAmmoByWeaponType(const FGameplayTag& InWeaponTypeTag, int32 InMaxAmountToConsume);
 	bool UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSavedAmmo);
+	bool UpdateWeaponSavedFireMode(int32 InInstanceId, EMyWeaponFireMode InSavedFireMode);
 
 public:
 	FOnInventoryChanged OnInventoryChanged;

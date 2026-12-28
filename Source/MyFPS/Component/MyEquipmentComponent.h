@@ -4,6 +4,8 @@
 #include "GameplayAbilitySpecHandle.h"
 #include "MyEquipmentComponent.generated.h"
 
+enum class EMyWeaponFireMode : uint8;
+
 class AMyWeapon;
 class UAbilitySystemComponent;
 class UMyInventoryComponent;
@@ -34,6 +36,8 @@ public:
 	void RequestClearSlot(int32 InSlotIndex);
 	bool ActivateSlot(int32 InSlotIndex);
 	void RequestActivateSlot(int32 InSlotIndex);
+	bool ToggleEquippedWeaponFireMode();
+	void RequestToggleFireMode();
 
 public:
 	FOnEquippedWeaponChanged OnEquippedWeaponChanged;
@@ -53,6 +57,9 @@ private:
 	UFUNCTION(Server, Reliable)
 	void ServerActivateSlot(int32 InSlotIndex);
 
+	UFUNCTION(Server, Reliable)
+	void ServerToggleFireMode();
+
 	UFUNCTION()
 	void OnRep_EquippedWeapon();
 
@@ -64,9 +71,11 @@ private:
 
 	void OnInventoryWeaponAdded(int32 InItemInstanceId);
 	void OnServerWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
+	void OnServerWeaponFireModeChanged(EMyWeaponFireMode InFireMode);
 	void SyncEquippedWeaponAmmoToInventory();
+	void SyncEquippedWeaponFireModeToInventory();
 
-	AMyWeapon* SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo);
+	AMyWeapon* SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo, EMyWeaponFireMode InInitialFireMode);
 	void UnequipCurrentWeapon();
 	void GrantWeaponAbilities(AMyWeapon* InWeapon);
 	void ClearGrantedWeaponAbilities();
@@ -87,6 +96,7 @@ private:
 	TWeakObjectPtr<UMyInventoryComponent> BoundInventoryComponent;
 	FDelegateHandle InventoryWeaponAddedHandle;
 	FDelegateHandle ServerWeaponAmmoChangedHandle;
+	FDelegateHandle ServerWeaponFireModeChangedHandle;
 
 	TWeakObjectPtr<UAbilitySystemComponent> GrantedAbilitySystemComponent;
 	TArray<FGameplayAbilitySpecHandle> GrantedWeaponAbilityHandles;

@@ -223,6 +223,59 @@ void UMyEquipmentComponent::ServerActivateSlot_Implementation(int32 InSlotIndex)
 	RequestActivateSlot(InSlotIndex);
 }
 
+void UMyEquipmentComponent::ServerToggleFireMode_Implementation()
+{
+	ToggleEquippedWeaponFireMode();
+}
+
+bool UMyEquipmentComponent::ToggleEquippedWeaponFireMode()
+{
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false ||
+		IsValid(EquippedWeapon) == false || EquippedWeapon->CanCycleFireMode() == false)
+	{
+		return false;
+	}
+
+	if (const UAbilitySystemComponent* AbilitySystemComponent = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OwnerActor))
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+		{
+			return false;
+		}
+	}
+
+	return EquippedWeapon->CycleFireMode();
+}
+
+void UMyEquipmentComponent::RequestToggleFireMode()
+{
+	AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || IsValid(EquippedWeapon) == false || EquippedWeapon->CanCycleFireMode() == false)
+	{
+		return;
+	}
+
+	if (const UAbilitySystemComponent* AbilitySystemComponent = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OwnerActor))
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+		{
+			return;
+		}
+	}
+
+	if (OwnerActor->HasAuthority())
+	{
+		ToggleEquippedWeaponFireMode();
+	}
+	else
+	{
+		ServerToggleFireMode();
+	}
+}
+
 bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 {
 	AActor* OwnerActor = GetOwner();
@@ -264,7 +317,12 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 		return true;
 	}
 
-	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponData.WeaponClass, InventoryItem->SavedAmmo);
+	const AMyWeapon* WeaponDefaults = ItemRowData->WeaponData.WeaponClass.GetDefaultObject();
+	const EMyWeaponFireMode InitialFireMode = InventoryItem->bHasSavedFireMode
+		? InventoryItem->SavedFireMode
+		: (WeaponDefaults ? WeaponDefaults->GetDefaultFireMode() : EMyWeaponFireMode::Single);
+
+	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponData.WeaponClass, InventoryItem->SavedAmmo, InitialFireMode);
 	if (IsValid(NewWeapon) == false)
 	{
 		return false;
@@ -276,6 +334,8 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 	EquippedItemInstanceId = TargetItemInstanceId;
 	ServerWeaponAmmoChangedHandle = NewWeapon->OnAmmoChanged.AddUObject(
 		this, &ThisClass::OnServerWeaponAmmoChanged);
+	ServerWeaponFireModeChangedHandle = NewWeapon->OnFireModeChanged.AddUObject(
+		this, &ThisClass::OnServerWeaponFireModeChanged);
 	GrantWeaponAbilities(NewWeapon);
 
 	ActiveSlotIndex = InSlotIndex;
@@ -372,6 +432,11 @@ void UMyEquipmentComponent::OnServerWeaponAmmoChanged(int32 InCurrentAmmo, int32
 	SyncEquippedWeaponAmmoToInventory();
 }
 
+void UMyEquipmentComponent::OnServerWeaponFireModeChanged(EMyWeaponFireMode InFireMode)
+{
+	SyncEquippedWeaponFireModeToInventory();
+}
+
 void UMyEquipmentComponent::SyncEquippedWeaponAmmoToInventory()
 {
 	if (EquippedItemInstanceId == INDEX_NONE || IsValid(EquippedWeapon) == false)
@@ -385,7 +450,21 @@ void UMyEquipmentComponent::SyncEquippedWeaponAmmoToInventory()
 	}
 }
 
-AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo)
+void UMyEquipmentComponent::SyncEquippedWeaponFireModeToInventory()
+{
+	if (EquippedItemInstanceId == INDEX_NONE || IsValid(EquippedWeapon) == false)
+	{
+		return;
+	}
+
+	if (UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent())
+	{
+		InventoryComponent->UpdateWeaponSavedFireMode(EquippedItemInstanceId, EquippedWeapon->GetCurrentFireMode());
+	}
+}
+
+AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(
+	TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo, EMyWeaponFireMode InInitialFireMode)
 {
 	AActor* OwnerActor = GetOwner();
 	const AMyWeapon* WeaponDefaults = InWeaponClass ? InWeaponClass.GetDefaultObject() : nullptr;
@@ -434,12 +513,14 @@ AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> In
 	}
 
 	NewWeapon->InitializeAmmo(InInitialAmmo);
+	NewWeapon->InitializeFireMode(InInitialFireMode);
 	return NewWeapon;
 }
 
 void UMyEquipmentComponent::UnequipCurrentWeapon()
 {
 	SyncEquippedWeaponAmmoToInventory();
+	SyncEquippedWeaponFireModeToInventory();
 
 	if (IsValid(EquippedWeapon))
 	{
@@ -447,8 +528,13 @@ void UMyEquipmentComponent::UnequipCurrentWeapon()
 		{
 			EquippedWeapon->OnAmmoChanged.Remove(ServerWeaponAmmoChangedHandle);
 		}
+		if (ServerWeaponFireModeChangedHandle.IsValid())
+		{
+			EquippedWeapon->OnFireModeChanged.Remove(ServerWeaponFireModeChangedHandle);
+		}
 	}
 	ServerWeaponAmmoChangedHandle.Reset();
+	ServerWeaponFireModeChangedHandle.Reset();
 
 	ClearGrantedWeaponAbilities();
 

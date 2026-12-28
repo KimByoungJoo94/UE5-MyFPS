@@ -498,6 +498,7 @@ void AMyPlayerCharacter::PossessedBy(AController* NewController)
 
 void AMyPlayerCharacter::UnPossessed()
 {
+	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	CurrentAimAlpha = 0.0f;
 	SetAimingTagActive(false);
@@ -582,7 +583,10 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		if (InputDataAsset->PrimaryAttackAction)
 		{
-			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::PrimaryAttackInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartPrimaryAttackInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::TriggeredPrimaryAttackInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Completed, this, &AMyPlayerCharacter::StopPrimaryAttackInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->PrimaryAttackAction, ETriggerEvent::Canceled, this, &AMyPlayerCharacter::StopPrimaryAttackInput);
 		}
 
 		if (InputDataAsset->AimAction)
@@ -595,6 +599,11 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 		if (InputDataAsset->ReloadAction)
 		{
 			EnhancedInputComponent->BindAction(InputDataAsset->ReloadAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ReloadInput);
+		}
+
+		if (InputDataAsset->ToggleFireModeAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->ToggleFireModeAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ToggleFireModeInput);
 		}
 
 		if (InputDataAsset->InteractAction)
@@ -695,26 +704,88 @@ void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 	AddControllerPitchInput(LookAxis.Y);
 }
 
-void AMyPlayerCharacter::PrimaryAttackInput()
+void AMyPlayerCharacter::StartPrimaryAttackInput()
 {
 	if (IsAlive() == false)
 	{
+		bWantsToPrimaryAttack = false;
 		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			bWantsToPrimaryAttack = false;
+			return;
+		}
 	}
 
 	if (EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr)
 	{
-		if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
-		{
-			FGameplayTagContainer FireAbilityTags;
-			FireAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Fire);
-			AbilitySystemComponent->TryActivateAbilitiesByTag(FireAbilityTags);
-		}
-
+		bWantsToPrimaryAttack = true;
+		TryActivateEquippedWeaponFire();
 		return;
 	}
 
+	bWantsToPrimaryAttack = false;
 	StartOrQueueUnarmedAttack();
+}
+
+void AMyPlayerCharacter::TriggeredPrimaryAttackInput()
+{
+	if (bWantsToPrimaryAttack == false)
+	{
+		return;
+	}
+
+	if (IsAlive() == false)
+	{
+		bWantsToPrimaryAttack = false;
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			bWantsToPrimaryAttack = false;
+			return;
+		}
+	}
+
+	const AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
+	if (IsValid(EquippedWeapon) == false || EquippedWeapon->IsAutomaticFireMode() == false || EquippedWeapon->HasAmmo() == false)
+	{
+		return;
+	}
+
+	TryActivateEquippedWeaponFire();
+}
+
+void AMyPlayerCharacter::StopPrimaryAttackInput()
+{
+	bWantsToPrimaryAttack = false;
+}
+
+bool AMyPlayerCharacter::TryActivateEquippedWeaponFire()
+{
+	UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return false;
+	}
+
+	if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Firing) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+	{
+		return false;
+	}
+
+	FGameplayTagContainer FireAbilityTags;
+	FireAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Fire);
+	return AbilitySystemComponent->TryActivateAbilitiesByTag(FireAbilityTags);
 }
 
 void AMyPlayerCharacter::StartAimInput()
@@ -748,12 +819,33 @@ void AMyPlayerCharacter::ReloadInput()
 		}
 	}
 
+	bWantsToPrimaryAttack = false;
+
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
 		FGameplayTagContainer ReloadAbilityTags;
 		ReloadAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Reload);
 		AbilitySystemComponent->TryActivateAbilitiesByTag(ReloadAbilityTags);
 	}
+}
+
+void AMyPlayerCharacter::ToggleFireModeInput()
+{
+	if (IsAlive() == false || EquipmentComponent == nullptr || EquipmentComponent->GetEquippedWeapon() == nullptr)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	bWantsToPrimaryAttack = false;
+	EquipmentComponent->RequestToggleFireMode();
 }
 
 void AMyPlayerCharacter::InteractInput()
@@ -773,6 +865,7 @@ void AMyPlayerCharacter::InteractInput()
 
 void AMyPlayerCharacter::InventoryInput()
 {
+	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	SetAimingTagActive(false);
 
@@ -817,6 +910,7 @@ void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
 		}
 	}
 
+	bWantsToPrimaryAttack = false;
 	EquipmentComponent->RequestActivateSlot(InSlotIndex);
 }
 

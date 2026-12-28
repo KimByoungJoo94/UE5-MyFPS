@@ -69,10 +69,13 @@ private:
 
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
-	void PrimaryAttackInput();
+	void StartPrimaryAttackInput();
+	void TriggeredPrimaryAttackInput();
+	void StopPrimaryAttackInput();
 	void StartAimInput();
 	void StopAimInput();
 	void ReloadInput();
+	void ToggleFireModeInput();
 	void InteractInput();
 	void InventoryInput();
 	void WeaponSlot1Input();
@@ -82,6 +85,7 @@ private:
 	void SelectWeaponSlotInput(int32 InSlotIndex);
 	bool CanAimCurrently() const;
 	void SetAimingTagActive(bool bInActive);
+	bool TryActivateEquippedWeaponFire();
 	void StartOrQueueUnarmedAttack();
 	static FName GetNextUnarmedAttackSectionName(FName InCurrentSectionName);
 
@@ -112,6 +116,7 @@ private:
 	TWeakObjectPtr<AMyWeapon> PreviousEquippedWeapon;
 	bool bIsRefreshingEquipmentAnimation = false;
 
+	bool bWantsToPrimaryAttack = false;
 	bool bWantsToAim = false;
 	bool bAimingTagApplied = false;
 	float CurrentAimAlpha = 0.0f;

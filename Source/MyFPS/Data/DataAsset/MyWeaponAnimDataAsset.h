@@ -2,7 +2,6 @@
 
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
-#include "Templates/SubclassOf.h"
 #include "MyWeaponAnimDataAsset.generated.h"
 
 class UAnimInstance;

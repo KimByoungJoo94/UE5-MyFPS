@@ -3,6 +3,8 @@
 #include "GameFramework/PlayerController.h"
 #include "MyPlayerController.generated.h"
 
+enum class EMyWeaponFireMode : uint8;
+
 class AMyWeapon;
 class UAbilitySystemComponent;
 class UMyEquipmentComponent;
@@ -53,6 +55,7 @@ private:
 	void BindPlayerHUDToWeapon(AMyWeapon* InWeapon);
 	void UnbindPlayerHUDFromWeapon();
 	void RefreshPlayerHUDAmmo();
+	void RefreshPlayerHUDFireMode();
 	void RefreshPlayerHUDInteractionPrompt();
 
 	void BindToInventoryComponent();
@@ -64,6 +67,7 @@ private:
 	void OnEquippedWeaponChanged();
 	void OnWeaponSlotsChanged();
 	void OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
+	void OnWeaponFireModeChanged(EMyWeaponFireMode InFireMode);
 	void OnInventoryChanged();
 	void OnInventoryWidgetCloseRequested();
 
@@ -92,6 +96,7 @@ private:
 
 	TWeakObjectPtr<AMyWeapon> BoundWeapon;
 	FDelegateHandle WeaponAmmoChangedDelegateHandle;
+	FDelegateHandle WeaponFireModeChangedDelegateHandle;
 
 	TWeakObjectPtr<UMyInventoryComponent> BoundInventoryComponent;
 	FDelegateHandle InventoryChangedDelegateHandle;

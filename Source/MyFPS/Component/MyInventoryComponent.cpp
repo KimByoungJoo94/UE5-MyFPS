@@ -123,6 +123,8 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 			NewEntry.ItemRowName = InItemRowName;
 			NewEntry.StackCount = 1;
 			NewEntry.SavedAmmo = ResolvedAmmo;
+			NewEntry.bHasSavedFireMode = true;
+			NewEntry.SavedFireMode = WeaponDefaults->GetDefaultFireMode();
 
 			Items.Add(NewEntry);
 			AddedWeaponIds.Add(NewEntry.InstanceId);
@@ -291,6 +293,37 @@ bool UMyInventoryComponent::UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSa
 	}
 
 	FoundEntry->SavedAmmo = NewAmmo;
+	OnRep_Items();
+	return true;
+}
+
+bool UMyInventoryComponent::UpdateWeaponSavedFireMode(int32 InInstanceId, EMyWeaponFireMode InSavedFireMode)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return false;
+	}
+
+	FMyInventoryItem* FoundEntry = FindMutableItemById(InInstanceId);
+	if (FoundEntry == nullptr)
+	{
+		return false;
+	}
+
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, FoundEntry->ItemRowName);
+	if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon)
+	{
+		return false;
+	}
+
+	if (FoundEntry->bHasSavedFireMode && FoundEntry->SavedFireMode == InSavedFireMode)
+	{
+		return true;
+	}
+
+	FoundEntry->bHasSavedFireMode = true;
+	FoundEntry->SavedFireMode = InSavedFireMode;
 	OnRep_Items();
 	return true;
 }

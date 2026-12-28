@@ -1,9 +1,8 @@
 #pragma once
 
-#include "Engine/NetSerialization.h"
 #include "GameFramework/Actor.h"
+#include "Engine/NetSerialization.h"
 #include "GameplayTagContainer.h"
-#include "Templates/SubclassOf.h"
 #include "MyWeapon.generated.h"
 
 class ACharacter;
@@ -16,7 +15,15 @@ class USkeletalMeshComponent;
 class USoundBase;
 struct FMyWeaponAnimSet;
 
+UENUM(BlueprintType)
+enum class EMyWeaponFireMode : uint8
+{
+	Single UMETA(DisplayName = "Single"),
+	Auto UMETA(DisplayName = "Auto")
+};
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWeaponAmmoChanged, int32 /*InCurrentAmmo*/, int32 /*InMaxAmmo*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnWeaponFireModeChanged, EMyWeaponFireMode /*InFireMode*/);
 
 UCLASS()
 class MYFPS_API AMyWeapon : public AActor
@@ -61,6 +68,15 @@ public:
 	float GetMaxRange() const { return MaxRange; }
 	float GetFireInterval() const { return FireInterval; }
 
+	const TArray<EMyWeaponFireMode>& GetSupportedFireModes() const { return SupportedFireModes; }
+	EMyWeaponFireMode GetCurrentFireMode() const { return CurrentFireMode; }
+	EMyWeaponFireMode GetDefaultFireMode() const;
+	bool IsAutomaticFireMode() const { return CurrentFireMode == EMyWeaponFireMode::Auto; }
+	bool CanCycleFireMode() const { return SupportedFireModes.Num() > 1; }
+	bool SupportsFireMode(EMyWeaponFireMode InFireMode) const { return SupportedFireModes.Contains(InFireMode); }
+	void InitializeFireMode(EMyWeaponFireMode InFireMode);
+	bool CycleFireMode();
+
 	TSubclassOf<UGameplayAbility> GetFireAbilityClass() const { return FireAbilityClass; }
 	TSubclassOf<UGameplayAbility> GetReloadAbilityClass() const { return ReloadAbilityClass; }
 	TSubclassOf<UGameplayEffect> GetDamageGameplayEffectClass() const { return DamageGameplayEffectClass; }
@@ -89,6 +105,7 @@ public:
 
 public:
 	FOnWeaponAmmoChanged OnAmmoChanged;
+	FOnWeaponFireModeChanged OnFireModeChanged;
 
 protected:
 	virtual void BeginPlay() override;
@@ -97,6 +114,9 @@ protected:
 private:
 	UFUNCTION()
 	void OnRep_CurrentAmmo();
+
+	UFUNCTION()
+	void OnRep_CurrentFireMode();
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Weapon")
@@ -156,6 +176,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Combat", meta = (ClampMin = "0.05"))
 	float FireInterval = 0.25f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Combat", meta = (AllowPrivateAccess = "true"))
+	TArray<EMyWeaponFireMode> SupportedFireModes = { EMyWeaponFireMode::Single };
+
+	UPROPERTY(ReplicatedUsing = OnRep_CurrentFireMode, VisibleInstanceOnly, Category = "Weapon|Combat")
+	EMyWeaponFireMode CurrentFireMode = EMyWeaponFireMode::Single;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ability")
 	TSubclassOf<UGameplayAbility> FireAbilityClass;
 
@@ -175,5 +201,6 @@ private:
 	float DebugTraceDuration = 1.0f;
 
 	bool bAmmoInitialized = false;
+	bool bFireModeInitialized = false;
 	float LastAimVisualAlpha = -1.0f;
 };

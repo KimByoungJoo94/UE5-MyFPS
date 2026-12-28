@@ -1,7 +1,8 @@
 #pragma once
 
-#include "CoreMinimal.h"
 #include "MyInventoryTypes.generated.h"
+
+enum class EMyWeaponFireMode : uint8;
 
 USTRUCT(BlueprintType)
 struct MYFPS_API FMyInventoryItem
@@ -19,6 +20,12 @@ struct MYFPS_API FMyInventoryItem
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory")
 	int32 SavedAmmo = 0;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory")
+	bool bHasSavedFireMode = false;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Inventory")
+	EMyWeaponFireMode SavedFireMode{};
 
 	bool IsValid() const { return InstanceId != INDEX_NONE && ItemRowName.IsNone() == false && StackCount > 0; }
 };

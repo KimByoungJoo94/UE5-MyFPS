@@ -1,8 +1,7 @@
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Interface/MyInteractionInterface.h"
 #include "Item/MyItem.h"
+#include "Interface/MyInteractionInterface.h"
 #include "MyFieldItem.generated.h"
 
 class AActor;

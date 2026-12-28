@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Item/MyInventoryTypes.h"
 #include "UObject/Object.h"
+#include "Item/MyInventoryTypes.h"
 #include "MyInventoryListItemData.generated.h"
 
 UCLASS(BlueprintType)

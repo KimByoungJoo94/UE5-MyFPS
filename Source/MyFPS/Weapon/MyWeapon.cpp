@@ -73,6 +73,7 @@ AMyWeapon::AMyWeapon()
 	ReloadAbilityClass = UMyReloadAbility::StaticClass();
 	DamageGameplayEffectClass = UMyDamageGameplayEffect::StaticClass();
 	CurrentAmmo = MaxMagazineAmmo;
+	CurrentFireMode = GetDefaultFireMode();
 }
 
 void AMyWeapon::BeginPlay()
@@ -82,11 +83,21 @@ void AMyWeapon::BeginPlay()
 	LastAimVisualAlpha = -1.0f;
 	SetAimVisualAlpha(0.0f);
 
-	if (HasAuthority() && bAmmoInitialized == false)
+	if (HasAuthority())
 	{
-		CurrentAmmo = FMath::Max(1, MaxMagazineAmmo);
-		bAmmoInitialized = true;
-		OnRep_CurrentAmmo();
+		if (bAmmoInitialized == false)
+		{
+			CurrentAmmo = FMath::Max(1, MaxMagazineAmmo);
+			bAmmoInitialized = true;
+			OnRep_CurrentAmmo();
+		}
+
+		if (bFireModeInitialized == false)
+		{
+			CurrentFireMode = GetDefaultFireMode();
+			bFireModeInitialized = true;
+			OnRep_CurrentFireMode();
+		}
 	}
 
 	if (HasAuthority() == false)
@@ -120,6 +131,7 @@ void AMyWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMyWeapon, CurrentAmmo);
+	DOREPLIFETIME(AMyWeapon, CurrentFireMode);
 }
 
 bool AMyWeapon::AttachMeshesToCharacter(ACharacter* InCharacter)
@@ -339,6 +351,44 @@ float AMyWeapon::GetEquipDuration() const
 	return AnimSet ? FMath::Max(0.05f, AnimSet->EquipDuration) : 0.35f;
 }
 
+EMyWeaponFireMode AMyWeapon::GetDefaultFireMode() const
+{
+	return SupportedFireModes.Num() > 0 ? SupportedFireModes[0] : EMyWeaponFireMode::Single;
+}
+
+void AMyWeapon::InitializeFireMode(EMyWeaponFireMode InFireMode)
+{
+	if (HasAuthority() == false)
+	{
+		return;
+	}
+
+	CurrentFireMode = SupportsFireMode(InFireMode) ? InFireMode : GetDefaultFireMode();
+	bFireModeInitialized = true;
+	OnRep_CurrentFireMode();
+}
+
+bool AMyWeapon::CycleFireMode()
+{
+	if (HasAuthority() == false || SupportedFireModes.Num() <= 1)
+	{
+		return false;
+	}
+
+	const int32 CurrentIndex = SupportedFireModes.IndexOfByKey(CurrentFireMode);
+	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : ((CurrentIndex + 1) % SupportedFireModes.Num());
+	const EMyWeaponFireMode NextFireMode = SupportedFireModes[NextIndex];
+	if (CurrentFireMode == NextFireMode)
+	{
+		return false;
+	}
+
+	CurrentFireMode = NextFireMode;
+	bFireModeInitialized = true;
+	OnRep_CurrentFireMode();
+	return true;
+}
+
 float AMyWeapon::GetReloadDuration() const
 {
 	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
@@ -465,6 +515,11 @@ void AMyWeapon::MulticastPlayFireFX_Implementation(FVector_NetQuantize InImpactP
 void AMyWeapon::OnRep_CurrentAmmo()
 {
 	OnAmmoChanged.Broadcast(CurrentAmmo, MaxMagazineAmmo);
+}
+
+void AMyWeapon::OnRep_CurrentFireMode()
+{
+	OnFireModeChanged.Broadcast(CurrentFireMode);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -5,6 +5,8 @@
 #include "Components/Widget.h"
 #include "Styling/SlateColor.h"
 
+#include "Weapon/MyWeapon.h"
+
 void UMyPlayerHUDWidget::UpdateHealth(float InCurrentHealth, float InMaxHealth)
 {
 	CachedMaxHealth = FMath::Max(1.0f, InMaxHealth);
@@ -25,6 +27,16 @@ void UMyPlayerHUDWidget::UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int3
 	RefreshAmmoWidgets();
 
 	BP_OnAmmoChanged(bCachedHasWeapon, CachedCurrentAmmo, CachedReserveAmmo);
+}
+
+void UMyPlayerHUDWidget::UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InFireMode)
+{
+	bCachedHasWeapon = bInHasWeapon;
+	CachedFireMode = InFireMode;
+
+	RefreshFireModeWidgets();
+
+	BP_OnFireModeChanged(bCachedHasWeapon, CachedFireMode);
 }
 
 void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText)
@@ -56,6 +68,11 @@ void UMyPlayerHUDWidget::NativeConstruct()
 		AmmoContainer = GetWidgetFromName(TEXT("AmmoContainer"));
 	}
 
+	if (FireModeText == nullptr)
+	{
+		FireModeText = Cast<UTextBlock>(GetWidgetFromName(TEXT("FireModeText")));
+	}
+
 	if (AmmoText == nullptr)
 	{
 		AmmoText = Cast<UTextBlock>(GetWidgetFromName(TEXT("AmmoText")));
@@ -73,6 +90,7 @@ void UMyPlayerHUDWidget::NativeConstruct()
 
 	RefreshHealthWidgets();
 	RefreshAmmoWidgets();
+	RefreshFireModeWidgets();
 	RefreshInteractionWidgets();
 }
 
@@ -115,6 +133,28 @@ void UMyPlayerHUDWidget::RefreshAmmoWidgets()
 			: FLinearColor::White;
 		AmmoText->SetColorAndOpacity(FSlateColor(TextColor));
 	}
+}
+
+void UMyPlayerHUDWidget::RefreshFireModeWidgets()
+{
+	if (FireModeText == nullptr)
+	{
+		return;
+	}
+
+	FireModeText->SetVisibility(bCachedHasWeapon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bCachedHasWeapon == false)
+	{
+		return;
+	}
+
+	const bool bIsAutoMode = (CachedFireMode == EMyWeaponFireMode::Auto);
+	FireModeText->SetText(FText::FromString(bIsAutoMode ? TEXT("AUTO") : TEXT("SINGLE")));
+
+	const FLinearColor ModeColor = bIsAutoMode
+		? FLinearColor(0.48f, 0.84f, 1.0f, 1.0f)
+		: FLinearColor(0.84f, 0.88f, 0.94f, 1.0f);
+	FireModeText->SetColorAndOpacity(FSlateColor(ModeColor));
 }
 
 void UMyPlayerHUDWidget::RefreshInteractionWidgets()
