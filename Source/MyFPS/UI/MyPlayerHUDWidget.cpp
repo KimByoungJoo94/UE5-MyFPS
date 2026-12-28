@@ -13,9 +13,6 @@ void UMyPlayerHUDWidget::UpdateHealth(float InCurrentHealth, float InMaxHealth)
 	CachedCurrentHealth = FMath::Clamp(InCurrentHealth, 0.0f, CachedMaxHealth);
 
 	RefreshHealthWidgets();
-
-	const float HealthPercent = CachedCurrentHealth / CachedMaxHealth;
-	BP_OnHealthChanged(CachedCurrentHealth, CachedMaxHealth, HealthPercent);
 }
 
 void UMyPlayerHUDWidget::UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo)
@@ -25,8 +22,6 @@ void UMyPlayerHUDWidget::UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int3
 	CachedReserveAmmo = FMath::Max(0, InReserveAmmo);
 
 	RefreshAmmoWidgets();
-
-	BP_OnAmmoChanged(bCachedHasWeapon, CachedCurrentAmmo, CachedReserveAmmo);
 }
 
 void UMyPlayerHUDWidget::UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InFireMode)
@@ -35,8 +30,6 @@ void UMyPlayerHUDWidget::UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InF
 	CachedFireMode = InFireMode;
 
 	RefreshFireModeWidgets();
-
-	BP_OnFireModeChanged(bCachedHasWeapon, CachedFireMode);
 }
 
 void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText)
@@ -45,8 +38,6 @@ void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& I
 	CachedInteractionText = bCachedInteractionVisible ? InPromptText : FText::GetEmpty();
 
 	RefreshInteractionWidgets();
-
-	BP_OnInteractionPromptChanged(bCachedInteractionVisible, CachedInteractionText);
 }
 
 void UMyPlayerHUDWidget::UpdateCrosshair(bool bInVisible, float InOpacity)

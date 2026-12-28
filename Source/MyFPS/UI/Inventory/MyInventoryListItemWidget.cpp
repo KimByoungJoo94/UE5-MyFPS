@@ -15,7 +15,6 @@ void UMyInventoryListItemWidget::SetInventoryEntry(const FMyInventoryItem& InIte
 	CachedItem = InItem;
 	CachedAssignedSlotIndex = InAssignedSlotIndex;
 	RefreshEntryVisual();
-	BP_OnInventoryItemUpdated(CachedItem);
 }
 
 void UMyInventoryListItemWidget::SetInventoryItem(const FMyInventoryItem& InItem)

@@ -26,9 +26,6 @@ protected:
 	virtual void NativeOnEntryReleased() override;
 	virtual void NativeOnItemSelectionChanged(bool bIsSelected) override;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "Inventory", meta = (DisplayName = "On Inventory Item Updated"))
-	void BP_OnInventoryItemUpdated(const FMyInventoryItem& InItem);
-
 private:
 	void RefreshEntryVisual();
 	void RefreshSelectionHighlight(bool bInSelected);

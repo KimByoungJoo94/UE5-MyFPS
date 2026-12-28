@@ -23,6 +23,7 @@ UMyReloadAbility::UMyReloadAbility()
 	SetAssetTags(AssetTagContainer);
 
 	ActivationOwnedTags.AddTag(MyGameplayTags::State_Weapon_Reloading);
+	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_HoldBreath);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Reloading);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Equipping);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Firing);

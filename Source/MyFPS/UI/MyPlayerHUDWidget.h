@@ -24,18 +24,6 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 
-	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Health Changed"))
-	void BP_OnHealthChanged(float InCurrentHealth, float InMaxHealth, float InHealthPercent);
-
-	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Ammo Changed"))
-	void BP_OnAmmoChanged(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
-
-	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Fire Mode Changed"))
-	void BP_OnFireModeChanged(bool bInHasWeapon, EMyWeaponFireMode InFireMode);
-
-	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Interaction Prompt Changed"))
-	void BP_OnInteractionPromptChanged(bool bInVisible, const FText& InPromptText);
-
 private:
 	void RefreshHealthWidgets();
 	void RefreshAmmoWidgets();

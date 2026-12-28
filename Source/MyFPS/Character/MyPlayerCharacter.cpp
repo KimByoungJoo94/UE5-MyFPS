@@ -9,6 +9,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
+#include "CoreGlobals.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -22,6 +23,7 @@
 #include "UObject/UnrealType.h"
 
 #include "Ability/MyEquipAbility.h"
+#include "Ability/MyHoldBreathAbility.h"
 #include "Ability/MyInteractAbility.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyCharacterMovementComponent.h"
@@ -176,6 +178,23 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 	return BestFieldItem;
 }
 
+void AMyPlayerCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (IsLocallyControlled())
+	{
+		UpdateHoldBreathState(DeltaSeconds);
+
+		if (FirstPersonMesh)
+		{
+			FirstPersonMesh->SetRelativeLocationAndRotation(
+				FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ),
+				FRotator::ZeroRotator);
+		}
+	}
+}
+
 void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
 	const bool bCurrentlySliding = IsSliding();
@@ -191,12 +210,17 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 			TargetVerticalOffsetZ = -FirstPersonCrouchOffsetZ;
 		}
 
-		CurrentFirstPersonCrouchOffsetZ = FMath::FInterpTo(
-			CurrentFirstPersonCrouchOffsetZ,
-			TargetVerticalOffsetZ,
-			DeltaTime,
-			FirstPersonCrouchInterpSpeed);
-		FirstPersonMesh->SetRelativeLocation(FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ));
+		if (DeltaTime > KINDA_SMALL_NUMBER && LastViewSwayUpdateFrame != GFrameCounter)
+		{
+			CurrentFirstPersonCrouchOffsetZ = FMath::FInterpTo(
+				CurrentFirstPersonCrouchOffsetZ,
+				TargetVerticalOffsetZ,
+				DeltaTime,
+				FirstPersonCrouchInterpSpeed);
+		}
+		FirstPersonMesh->SetRelativeLocationAndRotation(
+			FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ),
+			FRotator::ZeroRotator);
 	}
 
 	Super::CalcCamera(DeltaTime, OutResult);
@@ -219,17 +243,33 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		IsSprinting() &&
 		MoveComponent != nullptr &&
 		GetVelocity().SizeSquared2D() > FMath::Square(MoveComponent->MaxWalkSpeed + 10.0f);
-	CurrentSprintCameraAlpha = FMath::FInterpTo(
-		CurrentSprintCameraAlpha,
-		bShouldApplySprintFOV ? 1.0f : 0.0f,
-		DeltaTime,
-		SprintFieldOfViewInterpSpeed);
 
-	CurrentSlideCameraAlpha = FMath::FInterpTo(
-		CurrentSlideCameraAlpha,
-		bCurrentlySliding ? 1.0f : 0.0f,
-		DeltaTime,
-		SlideCameraInterpSpeed);
+	const bool bCanAdvanceCameraState = (DeltaTime > KINDA_SMALL_NUMBER) && (LastViewSwayUpdateFrame != GFrameCounter);
+	if (bCanAdvanceCameraState)
+	{
+		CurrentSprintCameraAlpha = FMath::FInterpTo(
+			CurrentSprintCameraAlpha,
+			bShouldApplySprintFOV ? 1.0f : 0.0f,
+			DeltaTime,
+			SprintFieldOfViewInterpSpeed);
+
+		CurrentSlideCameraAlpha = FMath::FInterpTo(
+			CurrentSlideCameraAlpha,
+			bCurrentlySliding ? 1.0f : 0.0f,
+			DeltaTime,
+			SlideCameraInterpSpeed);
+
+		const float TargetAlpha = bShouldAim ? 1.0f : 0.0f;
+		const float InterpSpeed = IsValid(EquippedWeapon) ? EquippedWeapon->GetAimInterpSpeed() : 14.0f;
+		CurrentAimAlpha = FMath::FInterpTo(CurrentAimAlpha, TargetAlpha, DeltaTime, InterpSpeed);
+
+		const bool bHoldingBreathInAds = bShouldAim && IsHoldingBreath();
+		CurrentHoldBreathFocusAlpha = FMath::FInterpTo(
+			CurrentHoldBreathFocusAlpha,
+			bHoldingBreathInAds ? 1.0f : 0.0f,
+			DeltaTime,
+			HoldBreathInterpSpeed);
+	}
 
 	if (CurrentSprintCameraAlpha > KINDA_SMALL_NUMBER && SprintFieldOfViewOffset > KINDA_SMALL_NUMBER)
 	{
@@ -247,37 +287,42 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		OutResult.Rotation.Roll += SlideCameraRollAngle * SmoothedSlideAlpha * (1.0f - CurrentAimAlpha);
 	}
 
-	const float TargetAlpha = bShouldAim ? 1.0f : 0.0f;
-	const float InterpSpeed = IsValid(EquippedWeapon) ? EquippedWeapon->GetAimInterpSpeed() : 14.0f;
-	CurrentAimAlpha = FMath::FInterpTo(CurrentAimAlpha, TargetAlpha, DeltaTime, InterpSpeed);
-
-	if (CurrentAimAlpha <= KINDA_SMALL_NUMBER || bHasValidAdsTarget == false)
+	float SmoothedAimAlpha = 0.0f;
+	if (CurrentAimAlpha > KINDA_SMALL_NUMBER && bHasValidAdsTarget)
 	{
-		if (IsValid(EquippedWeapon))
+		SmoothedAimAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentAimAlpha, 1.5f);
+		EquippedWeapon->SetAimVisualAlpha(SmoothedAimAlpha);
+
+		OutResult.Location = FMath::Lerp(OutResult.Location, AdsSocketTransform.GetLocation(), SmoothedAimAlpha);
+
+		FRotator TargetAdsRotation = AdsSocketTransform.Rotator();
+		TargetAdsRotation.Roll = OutResult.Rotation.Roll;
+		const FQuat BlendedRotation = FQuat::Slerp(OutResult.Rotation.Quaternion(), TargetAdsRotation.Quaternion(), SmoothedAimAlpha);
+		OutResult.Rotation = BlendedRotation.Rotator();
+
+		OutResult.FOV = FMath::Lerp(OutResult.FOV, EquippedWeapon->GetAimFieldOfView(), SmoothedAimAlpha);
+		if (CurrentHoldBreathFocusAlpha > KINDA_SMALL_NUMBER && FMath::Abs(HoldBreathFieldOfViewOffset) > KINDA_SMALL_NUMBER)
 		{
-			EquippedWeapon->SetAimVisualAlpha(0.0f);
+			const float SmoothedFocusAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentHoldBreathFocusAlpha, 1.5f);
+			OutResult.FOV = FMath::Clamp(
+				OutResult.FOV + (HoldBreathFieldOfViewOffset * SmoothedFocusAlpha * SmoothedAimAlpha),
+				20.0f,
+				120.0f);
 		}
-		return;
+		if (OutResult.bUseFirstPersonParameters)
+		{
+			OutResult.FirstPersonFOV = FMath::Lerp(
+				OutResult.FirstPersonFOV,
+				EquippedWeapon->GetAimFirstPersonFieldOfView(),
+				SmoothedAimAlpha);
+		}
 	}
-
-	const float SmoothedAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentAimAlpha, 1.5f);
-	EquippedWeapon->SetAimVisualAlpha(SmoothedAlpha);
-
-	OutResult.Location = FMath::Lerp(OutResult.Location, AdsSocketTransform.GetLocation(), SmoothedAlpha);
-
-	FRotator TargetAdsRotation = AdsSocketTransform.Rotator();
-	TargetAdsRotation.Roll = OutResult.Rotation.Roll;
-	const FQuat BlendedRotation = FQuat::Slerp(OutResult.Rotation.Quaternion(), TargetAdsRotation.Quaternion(), SmoothedAlpha);
-	OutResult.Rotation = BlendedRotation.Rotator();
-
-	OutResult.FOV = FMath::Lerp(OutResult.FOV, EquippedWeapon->GetAimFieldOfView(), SmoothedAlpha);
-	if (OutResult.bUseFirstPersonParameters)
+	else if (IsValid(EquippedWeapon))
 	{
-		OutResult.FirstPersonFOV = FMath::Lerp(
-			OutResult.FirstPersonFOV,
-			EquippedWeapon->GetAimFirstPersonFieldOfView(),
-			SmoothedAlpha);
+		EquippedWeapon->SetAimVisualAlpha(0.0f);
 	}
+
+	ApplyFirstPersonBobAndCameraSway(DeltaTime, SmoothedAimAlpha, bCurrentlySliding, OutResult);
 }
 
 void AMyPlayerCharacter::OnConstruction(const FTransform& Transform)
@@ -297,6 +342,8 @@ void AMyPlayerCharacter::PostInitializeComponents()
 void AMyPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	CurrentBreathRemaining = MaxHoldBreathDuration;
 
 	EnsureDualMeshSetup();
 
@@ -339,6 +386,8 @@ void AMyPlayerCharacter::EnsureDualMeshSetup()
 
 	if (FirstPersonMesh)
 	{
+		FirstPersonMesh->AddTickPrerequisiteActor(this);
+
 		if (GetMesh() && FirstPersonMesh->GetAttachParent() != GetMesh())
 		{
 			FirstPersonMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -557,10 +606,14 @@ void AMyPlayerCharacter::UnPossessed()
 {
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
+	StopHoldBreath();
+	SetBreathExhaustedTagActive(false);
 	CurrentAimAlpha = 0.0f;
+	CurrentHoldBreathFocusAlpha = 0.0f;
 	CurrentSprintCameraAlpha = 0.0f;
 	CurrentSlideCameraAlpha = 0.0f;
 	CurrentFirstPersonCrouchOffsetZ = 0.0f;
+	ResetViewBobAndSwayState();
 	SetAimingTagActive(false);
 	UnCrouch();
 
@@ -571,7 +624,7 @@ void AMyPlayerCharacter::UnPossessed()
 
 	if (FirstPersonMesh)
 	{
-		FirstPersonMesh->SetRelativeLocation(FVector::ZeroVector);
+		FirstPersonMesh->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 
 		if (AController* PlayerController = GetController())
 		{
@@ -651,7 +704,10 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		if (InputDataAsset->SprintAction)
 		{
-			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ToggleSprintInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartSprintOrHoldBreathInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Triggered, this, &AMyPlayerCharacter::TriggeredHoldBreathInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Completed, this, &AMyPlayerCharacter::StopHoldBreathInput);
+			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Canceled, this, &AMyPlayerCharacter::StopHoldBreathInput);
 		}
 
 		if (InputDataAsset->CrouchAction)
@@ -747,6 +803,11 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 			{
 				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyInteractAbility::StaticClass(), 1));
 			}
+
+			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyHoldBreathAbility::StaticClass()) == nullptr)
+			{
+				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyHoldBreathAbility::StaticClass(), 1));
+			}
 		}
 	}
 }
@@ -814,6 +875,60 @@ void AMyPlayerCharacter::StartJumpInput()
 	Jump();
 }
 
+void AMyPlayerCharacter::StartSprintOrHoldBreathInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	if (bWantsToAim && CanAimCurrently())
+	{
+		StopSprinting();
+		bWantsToHoldBreath = true;
+		TryActivateHoldBreath();
+		return;
+	}
+
+	bWantsToHoldBreath = false;
+	ToggleSprintInput();
+}
+
+void AMyPlayerCharacter::TriggeredHoldBreathInput()
+{
+	if (bWantsToHoldBreath == false)
+	{
+		return;
+	}
+
+	if (bWantsToAim == false || CanAimCurrently() == false)
+	{
+		if (bWantsToAim == false)
+		{
+			bWantsToHoldBreath = false;
+		}
+		return;
+	}
+
+	if (IsHoldingBreath() == false && IsBreathExhausted() == false)
+	{
+		TryActivateHoldBreath();
+	}
+}
+
+void AMyPlayerCharacter::StopHoldBreathInput()
+{
+	StopHoldBreath();
+}
+
 void AMyPlayerCharacter::ToggleSprintInput()
 {
 	if (IsAlive() == false)
@@ -867,6 +982,159 @@ void AMyPlayerCharacter::StopSprinting()
 	if (UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement())
 	{
 		MyMovementComponent->SetSprintRequested(false);
+	}
+}
+
+bool AMyPlayerCharacter::IsHoldingBreath() const
+{
+	const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
+	return AbilitySystemComponent != nullptr &&
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_HoldingBreath);
+}
+
+float AMyPlayerCharacter::GetHoldBreathRatio() const
+{
+	return MaxHoldBreathDuration > KINDA_SMALL_NUMBER
+		? FMath::Clamp(CurrentBreathRemaining / MaxHoldBreathDuration, 0.0f, 1.0f)
+		: 0.0f;
+}
+
+bool AMyPlayerCharacter::CanHoldBreathCurrently() const
+{
+	if (bWantsToAim == false || CanAimCurrently() == false || bBreathExhaustedTagApplied)
+	{
+		return false;
+	}
+
+	if (IsSliding() || IsSprinting())
+	{
+		return false;
+	}
+
+	return CurrentBreathRemaining >= MinHoldBreathStartDuration;
+}
+
+bool AMyPlayerCharacter::TryActivateHoldBreath()
+{
+	if (CanHoldBreathCurrently() == false)
+	{
+		return false;
+	}
+
+	SetAimingTagActive(true);
+
+	UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return false;
+	}
+
+	FGameplayTagContainer HoldBreathAbilityTagContainer;
+	HoldBreathAbilityTagContainer.AddTag(MyGameplayTags::Ability_Weapon_HoldBreath);
+	return AbilitySystemComponent->TryActivateAbilitiesByTag(HoldBreathAbilityTagContainer);
+}
+
+void AMyPlayerCharacter::StopHoldBreath()
+{
+	bWantsToHoldBreath = false;
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_HoldingBreath))
+		{
+			FGameplayTagContainer HoldBreathAbilityTagContainer;
+			HoldBreathAbilityTagContainer.AddTag(MyGameplayTags::Ability_Weapon_HoldBreath);
+			AbilitySystemComponent->CancelAbilities(&HoldBreathAbilityTagContainer);
+		}
+	}
+}
+
+void AMyPlayerCharacter::NotifyHoldBreathDepleted()
+{
+	CurrentBreathRemaining = 0.0f;
+	CurrentExhaustionPenaltyAlpha = 1.0f;
+	bWantsToHoldBreath = false;
+	SetBreathExhaustedTagActive(true);
+}
+
+void AMyPlayerCharacter::UpdateHoldBreathState(float InDeltaSeconds)
+{
+	if (InDeltaSeconds <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	if (IsAlive() == false)
+	{
+		StopHoldBreath();
+		SetBreathExhaustedTagActive(false);
+		CurrentBreathRemaining = MaxHoldBreathDuration;
+		CurrentExhaustionPenaltyAlpha = 0.0f;
+		return;
+	}
+
+	if (IsHoldingBreath())
+	{
+		if (bWantsToAim == false || CanAimCurrently() == false || IsSliding())
+		{
+			StopHoldBreath();
+			return;
+		}
+
+		CurrentBreathRemaining = FMath::Max(0.0f, CurrentBreathRemaining - InDeltaSeconds);
+		if (CurrentBreathRemaining <= KINDA_SMALL_NUMBER)
+		{
+			NotifyHoldBreathDepleted();
+			StopHoldBreath();
+		}
+		return;
+	}
+
+	CurrentBreathRemaining = FMath::Min(
+		MaxHoldBreathDuration,
+		CurrentBreathRemaining + (InDeltaSeconds * HoldBreathRecoveryRate));
+
+	if (CurrentExhaustionPenaltyAlpha > 0.0f)
+	{
+		const float SafeCalmDuration = FMath::Max(0.2f, ExhaustedBreathCalmDownDuration);
+		CurrentExhaustionPenaltyAlpha = FMath::Max(0.0f, CurrentExhaustionPenaltyAlpha - (InDeltaSeconds / SafeCalmDuration));
+	}
+
+	if (bBreathExhaustedTagApplied)
+	{
+		const float RequiredRecoveryAmount = FMath::Min(
+			MaxHoldBreathDuration,
+			BreathExhaustedRecoveryDuration * HoldBreathRecoveryRate);
+		if (CurrentBreathRemaining >= RequiredRecoveryAmount)
+		{
+			SetBreathExhaustedTagActive(false);
+		}
+	}
+}
+
+void AMyPlayerCharacter::SetBreathExhaustedTagActive(bool bInActive)
+{
+	if (bBreathExhaustedTagApplied == bInActive)
+	{
+		return;
+	}
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (bInActive)
+		{
+			AbilitySystemComponent->AddLooseGameplayTag(MyGameplayTags::State_Weapon_BreathExhausted);
+		}
+		else
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(MyGameplayTags::State_Weapon_BreathExhausted);
+		}
+
+		bBreathExhaustedTagApplied = bInActive;
+	}
+	else if (bInActive == false)
+	{
+		bBreathExhaustedTagApplied = false;
 	}
 }
 
@@ -1011,11 +1279,19 @@ void AMyPlayerCharacter::StartAimInput()
 
 	StopSprinting();
 	bWantsToAim = true;
+
+	const AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
+	FTransform TempAdsTransform = FTransform::Identity;
+	if (IsValid(EquippedWeapon) && EquippedWeapon->TryGetFirstPersonAimTransform(TempAdsTransform))
+	{
+		SetAimingTagActive(true);
+	}
 }
 
 void AMyPlayerCharacter::StopAimInput()
 {
 	bWantsToAim = false;
+	StopHoldBreath();
 	SetAimingTagActive(false);
 }
 
@@ -1035,6 +1311,7 @@ void AMyPlayerCharacter::ReloadInput()
 	}
 
 	bWantsToPrimaryAttack = false;
+	StopHoldBreath();
 	StopSprinting();
 
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
@@ -1083,6 +1360,7 @@ void AMyPlayerCharacter::InventoryInput()
 {
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
+	StopHoldBreath();
 	SetAimingTagActive(false);
 	StopSprinting();
 
@@ -1128,6 +1406,7 @@ void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
 	}
 
 	bWantsToPrimaryAttack = false;
+	StopHoldBreath();
 	EquipmentComponent->RequestActivateSlot(InSlotIndex);
 }
 
@@ -1182,6 +1461,215 @@ void AMyPlayerCharacter::SetAimingTagActive(bool bInActive)
 	{
 		bAimingTagApplied = false;
 	}
+}
+
+void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
+	float InDeltaTime,
+	float InSmoothedAimAlpha,
+	bool bInCurrentlySliding,
+	FMinimalViewInfo& InOutCameraView)
+{
+	if (IsAlive() == false || FirstPersonMesh == nullptr)
+	{
+		return;
+	}
+
+	const FTransform BaseCamTransform(InOutCameraView.Rotation, InOutCameraView.Location);
+	const FTransform BaseMeshWorldTransform = FirstPersonMesh->GetComponentTransform();
+
+	const UCharacterMovementComponent* MoveComponent = GetCharacterMovement();
+	const UMyCharacterMovementComponent* MyMoveComponent = GetMyCharacterMovement();
+	const bool bMovingOnGround = MoveComponent != nullptr &&
+		MoveComponent->IsMovingOnGround() &&
+		(bInCurrentlySliding == false);
+
+	const FVector CurrentVelocity = GetVelocity();
+	const float GroundSpeed = bMovingOnGround ? CurrentVelocity.Size2D() : 0.0f;
+	const float WalkSpeed = (MoveComponent && MoveComponent->MaxWalkSpeed > 1.0f) ? MoveComponent->MaxWalkSpeed : 300.0f;
+	const float SprintSpeed = (MyMoveComponent && MyMoveComponent->GetMaxSprintSpeed() > WalkSpeed)
+		? MyMoveComponent->GetMaxSprintSpeed()
+		: 620.0f;
+
+	if (InDeltaTime > KINDA_SMALL_NUMBER && LastViewSwayUpdateFrame != GFrameCounter)
+	{
+		LastViewSwayUpdateFrame = GFrameCounter;
+
+		const float TargetMoveAlpha = FMath::GetMappedRangeValueClamped(
+			FVector2D(10.0f, WalkSpeed),
+			FVector2D(0.0f, 1.0f),
+			GroundSpeed);
+		const float TargetSprintRatio = FMath::GetMappedRangeValueClamped(
+			FVector2D(WalkSpeed, SprintSpeed),
+			FVector2D(0.0f, 1.0f),
+			GroundSpeed);
+
+		CurrentMoveBobAlpha = FMath::FInterpTo(CurrentMoveBobAlpha, TargetMoveAlpha, InDeltaTime, 10.0f);
+		CurrentSprintBobRatio = FMath::FInterpTo(CurrentSprintBobRatio, TargetSprintRatio, InDeltaTime, 8.0f);
+
+		if (GroundSpeed > 10.0f && bMovingOnGround)
+		{
+			const float StepFrequency = FMath::Lerp(6.2f, 9.6f, TargetMoveAlpha) + (4.6f * TargetSprintRatio);
+			LocomotionBobTime = FMath::Fmod(LocomotionBobTime + (InDeltaTime * StepFrequency), PI * 200.0f);
+		}
+
+		const bool bHoldingBreathNow = IsHoldingBreath();
+		const float SmoothedExhaustion = FMath::InterpEaseOut(0.0f, 1.0f, CurrentExhaustionPenaltyAlpha, 1.5f);
+		const float TargetBreathSwayScale = bHoldingBreathNow
+			? 0.0f
+			: (1.0f + (ExhaustedBreathSwayBonus * SmoothedExhaustion));
+		CurrentBreathSwayScale = FMath::FInterpTo(
+			CurrentBreathSwayScale,
+			TargetBreathSwayScale,
+			InDeltaTime,
+			HoldBreathInterpSpeed);
+
+		const float ExhaustionRateBonus = bHoldingBreathNow ? 0.0f : (0.85f * SmoothedExhaustion);
+		const float BreathRateMultiplier = FMath::Lerp(1.0f, 1.35f, CurrentMoveBobAlpha) +
+			(0.35f * CurrentSprintBobRatio) +
+			ExhaustionRateBonus;
+		BreathSwayTime += static_cast<double>(InDeltaTime * BreathRateMultiplier);
+
+		const FRotator CurrentControlRotation = GetControlRotation();
+		if (bHasPreviousSwayControlRotation == false)
+		{
+			PreviousSwayControlRotation = CurrentControlRotation;
+			bHasPreviousSwayControlRotation = true;
+		}
+
+		const FRotator DeltaControlRotation = (CurrentControlRotation - PreviousSwayControlRotation).GetNormalized();
+		PreviousSwayControlRotation = CurrentControlRotation;
+
+		const float SafeDeltaTime = FMath::Max(InDeltaTime, 0.001f);
+		const float YawAngularVelocity = FMath::Clamp(DeltaControlRotation.Yaw / SafeDeltaTime, -360.0f, 360.0f);
+		const float PitchAngularVelocity = FMath::Clamp(DeltaControlRotation.Pitch / SafeDeltaTime, -360.0f, 360.0f);
+		const FVector2D TargetLookSway(
+			FMath::Clamp(-YawAngularVelocity / 180.0f, -1.0f, 1.0f),
+			FMath::Clamp(-PitchAngularVelocity / 180.0f, -1.0f, 1.0f));
+		CurrentLookSway = FMath::Vector2DInterpTo(CurrentLookSway, TargetLookSway, InDeltaTime, WeaponLookSwayInterpSpeed);
+
+		const float RightSpeed = FVector::DotProduct(CurrentVelocity, GetActorRightVector());
+		const float TargetStrafeRatio = bMovingOnGround ? FMath::Clamp(RightSpeed / WalkSpeed, -1.0f, 1.0f) : 0.0f;
+		CurrentStrafeSwayRatio = FMath::FInterpTo(CurrentStrafeSwayRatio, TargetStrafeRatio, InDeltaTime, 8.0f);
+
+		const float TargetVerticalRatio = FMath::Clamp(-CurrentVelocity.Z / 450.0f, -1.0f, 1.0f);
+		CurrentVerticalSwayRatio = FMath::FInterpTo(CurrentVerticalSwayRatio, TargetVerticalRatio, InDeltaTime, 10.0f);
+	}
+
+	// 1. 호흡에 따른 미세 카메라·조준점 흔들림 (조준 시에도 유지, 추후 숨참기로 CurrentBreathSwayScale 제어)
+	const float BreathPitchWave =
+		(FMath::Sin(static_cast<float>(BreathSwayTime * 1.55)) * 0.72f) +
+		(FMath::Sin(static_cast<float>((BreathSwayTime * 0.68) + 0.9)) * 0.28f);
+	const float BreathYawWave =
+		(FMath::Cos(static_cast<float>(BreathSwayTime * 0.82)) * 0.70f) +
+		(FMath::Sin(static_cast<float>((BreathSwayTime * 1.93) + 1.7)) * 0.30f);
+	const float BreathRollWave = FMath::Sin(static_cast<float>((BreathSwayTime * 0.82) + 0.4));
+
+	const float StanceBreathMultiplier = (bIsCrouched && bInCurrentlySliding == false) ? CrouchBreathSwayMultiplier : 1.0f;
+	const float MovementBreathMultiplier = FMath::Lerp(1.0f, MovingBreathSwayMultiplier, CurrentMoveBobAlpha);
+	const float AimBreathWeight = FMath::Lerp(HipFireCameraBreathScale, 1.0f, InSmoothedAimAlpha);
+	const float EffectiveBreathScale = CurrentBreathSwayScale * StanceBreathMultiplier * MovementBreathMultiplier * AimBreathWeight;
+
+	FRotator CameraDeltaRotation = FRotator::ZeroRotator;
+	CameraDeltaRotation.Pitch += BreathPitchWave * CameraBreathPitchAmplitude * EffectiveBreathScale;
+	CameraDeltaRotation.Yaw += BreathYawWave * CameraBreathYawAmplitude * EffectiveBreathScale;
+	CameraDeltaRotation.Roll += BreathRollWave * CameraBreathRollAmplitude * EffectiveBreathScale;
+
+	// 이동 시 발걸음에 맞춘 미세 카메라 흔들림 (레일 카메라 느낌 해소, ADS 시 감쇠)
+	const float StepHorizWave = FMath::Sin(LocomotionBobTime);
+	const float StepVertWave = 0.5f * (FMath::Cos((LocomotionBobTime * 2.0f) - 0.35f) - FMath::Cos(-0.35f));
+	const float StepPitchWave = FMath::Sin(LocomotionBobTime * 2.0f);
+
+	const float CameraStepAdsAttenuation = FMath::Lerp(1.0f, 0.15f, InSmoothedAimAlpha);
+	const float CamBobVertAmp = FMath::Lerp(CameraWalkBobVertical, CameraSprintBobVertical, CurrentSprintBobRatio);
+	const float CamBobHorizAmp = FMath::Lerp(CameraWalkBobHorizontal, CameraSprintBobHorizontal, CurrentSprintBobRatio);
+	const float CamBobPitchAmp = FMath::Lerp(CameraWalkBobPitch, CameraSprintBobPitch, CurrentSprintBobRatio);
+	const float CamBobRollAmp = FMath::Lerp(CameraWalkBobRoll, CameraSprintBobRoll, CurrentSprintBobRatio);
+	const float CamStepWeight = CurrentMoveBobAlpha * CameraStepAdsAttenuation;
+
+	const FVector CameraLocalStepOffset(
+		0.0f,
+		StepHorizWave * CamBobHorizAmp * CamStepWeight,
+		StepVertWave * CamBobVertAmp * CamStepWeight);
+	CameraDeltaRotation.Pitch += StepPitchWave * CamBobPitchAmp * CamStepWeight;
+	CameraDeltaRotation.Roll += StepHorizWave * CamBobRollAmp * CamStepWeight;
+
+	InOutCameraView.Location += BaseCamTransform.TransformVectorNoScale(CameraLocalStepOffset);
+	InOutCameraView.Rotation.Pitch = FMath::ClampAngle(InOutCameraView.Rotation.Pitch + CameraDeltaRotation.Pitch, -89.0f, 89.0f);
+	InOutCameraView.Rotation.Yaw = FRotator::NormalizeAxis(InOutCameraView.Rotation.Yaw + CameraDeltaRotation.Yaw);
+	InOutCameraView.Rotation.Roll = FRotator::NormalizeAxis(InOutCameraView.Rotation.Roll + CameraDeltaRotation.Roll);
+
+	// 2. 1인칭 손·총기 흔들림 (기본 상태에서 뚜렷한 8자 보행/질주 흔들림 + 시선 지연 + 스트레이프/점프 반동, ADS 시 정렬 고정)
+	const float HipFireHandWeight = 1.0f - InSmoothedAimAlpha;
+	FVector HandLocalOffsetLocation = FVector::ZeroVector;
+	FRotator HandLocalOffsetRotation = FRotator::ZeroRotator;
+
+	if (HipFireHandWeight > KINDA_SMALL_NUMBER)
+	{
+		const float IdleAlpha = (1.0f - CurrentMoveBobAlpha) * HipFireHandWeight;
+		HandLocalOffsetLocation.Y += BreathYawWave * WeaponIdleBreathHorizontal * IdleAlpha;
+		HandLocalOffsetLocation.Z += BreathPitchWave * WeaponIdleBreathVertical * IdleAlpha;
+		HandLocalOffsetRotation.Pitch += BreathPitchWave * WeaponIdleBreathPitch * IdleAlpha;
+
+		const float HandHorizAmp = FMath::Lerp(WeaponWalkBobHorizontal, WeaponSprintBobHorizontal, CurrentSprintBobRatio);
+		const float HandVertAmp = FMath::Lerp(WeaponWalkBobVertical, WeaponSprintBobVertical, CurrentSprintBobRatio);
+		const float HandFwdAmp = FMath::Lerp(WeaponWalkBobForward, WeaponSprintBobForward, CurrentSprintBobRatio);
+		const float HandRollAmp = FMath::Lerp(WeaponWalkBobRoll, WeaponSprintBobRoll, CurrentSprintBobRatio);
+		const float HandPitchAmp = FMath::Lerp(WeaponWalkBobPitch, WeaponSprintBobPitch, CurrentSprintBobRatio);
+		const float HandYawAmp = FMath::Lerp(WeaponWalkBobYaw, WeaponSprintBobYaw, CurrentSprintBobRatio);
+		const float HandLocomotionWeight = CurrentMoveBobAlpha * HipFireHandWeight;
+
+		HandLocalOffsetLocation.X += StepPitchWave * HandFwdAmp * HandLocomotionWeight;
+		HandLocalOffsetLocation.Y += StepHorizWave * HandHorizAmp * HandLocomotionWeight;
+		HandLocalOffsetLocation.Z += StepVertWave * HandVertAmp * HandLocomotionWeight;
+
+		HandLocalOffsetRotation.Roll += StepHorizWave * HandRollAmp * HandLocomotionWeight;
+		HandLocalOffsetRotation.Pitch += StepPitchWave * HandPitchAmp * HandLocomotionWeight;
+		HandLocalOffsetRotation.Yaw += FMath::Cos(LocomotionBobTime) * HandYawAmp * HandLocomotionWeight;
+
+		if (CurrentSprintCameraAlpha > KINDA_SMALL_NUMBER)
+		{
+			const float SprintPoseWeight = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentSprintCameraAlpha, 1.5f) * HipFireHandWeight;
+			HandLocalOffsetLocation += FVector(-0.4f, -0.7f, -0.6f) * SprintPoseWeight;
+			HandLocalOffsetRotation += FRotator(-2.0f, -3.0f, -2.5f) * SprintPoseWeight;
+		}
+
+		HandLocalOffsetLocation.Y += CurrentLookSway.X * WeaponLookSwayLocationMax * HipFireHandWeight;
+		HandLocalOffsetLocation.Z += CurrentLookSway.Y * WeaponLookSwayLocationMax * HipFireHandWeight;
+		HandLocalOffsetRotation.Yaw += CurrentLookSway.X * WeaponLookSwayRotationMax * HipFireHandWeight;
+		HandLocalOffsetRotation.Pitch += CurrentLookSway.Y * WeaponLookSwayRotationMax * HipFireHandWeight;
+
+		HandLocalOffsetRotation.Roll += CurrentStrafeSwayRatio * WeaponStrafeRollAngle * HipFireHandWeight;
+
+		HandLocalOffsetLocation.Z += CurrentVerticalSwayRatio * WeaponAirVerticalOffsetMax * HipFireHandWeight;
+		HandLocalOffsetRotation.Pitch += CurrentVerticalSwayRatio * WeaponAirPitchAngleMax * HipFireHandWeight;
+	}
+
+	const FTransform FinalCamTransform(InOutCameraView.Rotation, InOutCameraView.Location);
+	const FTransform HandOffsetTransform(HandLocalOffsetRotation, HandLocalOffsetLocation);
+	const FTransform MeshInBaseCamSpace = BaseMeshWorldTransform.GetRelativeTransform(BaseCamTransform);
+	const FTransform FinalMeshWorldTransform = MeshInBaseCamSpace * HandOffsetTransform * FinalCamTransform;
+
+	FirstPersonMesh->SetWorldLocationAndRotation(
+		FinalMeshWorldTransform.GetLocation(),
+		FinalMeshWorldTransform.GetRotation());
+}
+
+void AMyPlayerCharacter::ResetViewBobAndSwayState()
+{
+	BreathSwayTime = 0.0;
+	LocomotionBobTime = 0.0f;
+	CurrentMoveBobAlpha = 0.0f;
+	CurrentSprintBobRatio = 0.0f;
+	CurrentBreathSwayScale = 1.0f;
+	CurrentBreathRemaining = MaxHoldBreathDuration;
+	CurrentExhaustionPenaltyAlpha = 0.0f;
+	CurrentHoldBreathFocusAlpha = 0.0f;
+	CurrentLookSway = FVector2D::ZeroVector;
+	CurrentStrafeSwayRatio = 0.0f;
+	CurrentVerticalSwayRatio = 0.0f;
+	PreviousSwayControlRotation = FRotator::ZeroRotator;
+	bHasPreviousSwayControlRotation = false;
+	LastViewSwayUpdateFrame = 0;
 }
 
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()

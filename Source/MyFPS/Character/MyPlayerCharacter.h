@@ -33,7 +33,14 @@ public:
 
 	bool IsAiming() const { return bWantsToAim && CurrentAimAlpha > KINDA_SMALL_NUMBER; }
 	float GetAimAlpha() const { return CurrentAimAlpha; }
+	bool IsHoldingBreath() const;
+	bool IsBreathExhausted() const { return bBreathExhaustedTagApplied; }
+	bool CanHoldBreathCurrently() const;
+	float GetRemainingHoldBreathDuration() const { return CurrentBreathRemaining; }
+	float GetHoldBreathRatio() const;
+	void NotifyHoldBreathDepleted();
 
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	AMyFieldItem* FindBestInteractableFieldItem() const;
@@ -70,8 +77,15 @@ private:
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
 	void StartJumpInput();
+	void StartSprintOrHoldBreathInput();
+	void TriggeredHoldBreathInput();
+	void StopHoldBreathInput();
 	void ToggleSprintInput();
 	void StopSprinting();
+	bool TryActivateHoldBreath();
+	void StopHoldBreath();
+	void UpdateHoldBreathState(float InDeltaSeconds);
+	void SetBreathExhaustedTagActive(bool bInActive);
 	void ToggleCrouchInput();
 	void StartPrimaryAttackInput();
 	void TriggeredPrimaryAttackInput();
@@ -89,6 +103,8 @@ private:
 	void SelectWeaponSlotInput(int32 InSlotIndex);
 	bool CanAimCurrently() const;
 	void SetAimingTagActive(bool bInActive);
+	void ApplyFirstPersonBobAndCameraSway(float InDeltaTime, float InSmoothedAimAlpha, bool bInCurrentlySliding, FMinimalViewInfo& InOutCameraView);
+	void ResetViewBobAndSwayState();
 	bool TryActivateEquippedWeaponFire();
 	void StartOrQueueUnarmedAttack();
 	static FName GetNextUnarmedAttackSectionName(FName InCurrentSectionName);
@@ -135,6 +151,135 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1.0"))
 	float SlideCameraInterpSpeed = 12.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraBreathPitchAmplitude = 0.42f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraBreathYawAmplitude = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraBreathRollAmplitude = 0.10f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float HipFireCameraBreathScale = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float CrouchBreathSwayMultiplier = 0.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "4.0"))
+	float MovingBreathSwayMultiplier = 1.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.5", ClampMax = "15.0"))
+	float MaxHoldBreathDuration = 4.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.1", ClampMax = "10.0"))
+	float HoldBreathRecoveryRate = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.1", ClampMax = "10.0"))
+	float MinHoldBreathStartDuration = 0.8f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.1", ClampMax = "10.0"))
+	float BreathExhaustedRecoveryDuration = 1.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float ExhaustedBreathSwayBonus = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "0.5", ClampMax = "10.0"))
+	float ExhaustedBreathCalmDownDuration = 2.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "-15.0", ClampMax = "0.0"))
+	float HoldBreathFieldOfViewOffset = -3.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|HoldBreath", meta = (ClampMin = "1.0"))
+	float HoldBreathInterpSpeed = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraWalkBobVertical = 0.42f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraWalkBobHorizontal = 0.24f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraWalkBobPitch = 0.15f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraWalkBobRoll = 0.20f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraSprintBobVertical = 0.90f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraSprintBobHorizontal = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraSprintBobPitch = 0.32f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Sway", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float CameraSprintBobRoll = 0.45f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float WeaponIdleBreathVertical = 0.22f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float WeaponIdleBreathHorizontal = 0.10f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "5.0"))
+	float WeaponIdleBreathPitch = 0.22f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobHorizontal = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobVertical = 0.95f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobForward = 0.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobRoll = 1.15f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobPitch = 0.75f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponWalkBobYaw = 0.70f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobHorizontal = 2.50f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobVertical = 1.75f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobForward = 0.80f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobRoll = 2.20f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobPitch = 1.45f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponSprintBobYaw = 1.65f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponLookSwayLocationMax = 1.45f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponLookSwayRotationMax = 2.60f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "1.0"))
+	float WeaponLookSwayInterpSpeed = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponStrafeRollAngle = 1.60f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponAirVerticalOffsetMax = 1.35f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|WeaponBob", meta = (ClampMin = "0.0", ClampMax = "10.0"))
+	float WeaponAirPitchAngleMax = 1.80f;
+
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> CachedDefaultFirstPersonAnimClass;
 
@@ -146,11 +291,28 @@ private:
 
 	bool bWantsToPrimaryAttack = false;
 	bool bWantsToAim = false;
+	bool bWantsToHoldBreath = false;
 	bool bAimingTagApplied = false;
+	bool bBreathExhaustedTagApplied = false;
 	float CurrentAimAlpha = 0.0f;
+	float CurrentHoldBreathFocusAlpha = 0.0f;
+	float CurrentBreathRemaining = 4.0f;
+	float CurrentExhaustionPenaltyAlpha = 0.0f;
 	float CurrentSprintCameraAlpha = 0.0f;
 	float CurrentSlideCameraAlpha = 0.0f;
 	float CurrentFirstPersonCrouchOffsetZ = 0.0f;
+
+	double BreathSwayTime = 0.0;
+	float LocomotionBobTime = 0.0f;
+	float CurrentMoveBobAlpha = 0.0f;
+	float CurrentSprintBobRatio = 0.0f;
+	float CurrentBreathSwayScale = 1.0f;
+	FVector2D CurrentLookSway = FVector2D::ZeroVector;
+	float CurrentStrafeSwayRatio = 0.0f;
+	float CurrentVerticalSwayRatio = 0.0f;
+	FRotator PreviousSwayControlRotation = FRotator::ZeroRotator;
+	bool bHasPreviousSwayControlRotation = false;
+	uint64 LastViewSwayUpdateFrame = 0;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
