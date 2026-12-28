@@ -34,16 +34,16 @@ private:
 	void RefreshSelectionHighlight(bool bInSelected);
 
 protected:
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UBorder> ItemBorder;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UImage> ItemIconImage;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> ItemNameText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> ItemCountText;
 
 private:

@@ -49,49 +49,23 @@ void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& I
 	BP_OnInteractionPromptChanged(bCachedInteractionVisible, CachedInteractionText);
 }
 
+void UMyPlayerHUDWidget::UpdateCrosshair(bool bInVisible, float InOpacity)
+{
+	CachedCrosshairOpacity = FMath::Clamp(InOpacity, 0.0f, 1.0f);
+	bCachedCrosshairVisible = bInVisible && CachedCrosshairOpacity > KINDA_SMALL_NUMBER;
+
+	RefreshCrosshairWidgets();
+}
+
 void UMyPlayerHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
-
-	if (HealthProgressBar == nullptr)
-	{
-		HealthProgressBar = Cast<UProgressBar>(GetWidgetFromName(TEXT("HealthProgressBar")));
-	}
-
-	if (HealthText == nullptr)
-	{
-		HealthText = Cast<UTextBlock>(GetWidgetFromName(TEXT("HealthText")));
-	}
-
-	if (AmmoContainer == nullptr)
-	{
-		AmmoContainer = GetWidgetFromName(TEXT("AmmoContainer"));
-	}
-
-	if (FireModeText == nullptr)
-	{
-		FireModeText = Cast<UTextBlock>(GetWidgetFromName(TEXT("FireModeText")));
-	}
-
-	if (AmmoText == nullptr)
-	{
-		AmmoText = Cast<UTextBlock>(GetWidgetFromName(TEXT("AmmoText")));
-	}
-
-	if (InteractionContainer == nullptr)
-	{
-		InteractionContainer = GetWidgetFromName(TEXT("InteractionContainer"));
-	}
-
-	if (InteractionPromptText == nullptr)
-	{
-		InteractionPromptText = Cast<UTextBlock>(GetWidgetFromName(TEXT("InteractionPromptText")));
-	}
 
 	RefreshHealthWidgets();
 	RefreshAmmoWidgets();
 	RefreshFireModeWidgets();
 	RefreshInteractionWidgets();
+	RefreshCrosshairWidgets();
 }
 
 void UMyPlayerHUDWidget::RefreshHealthWidgets()
@@ -168,5 +142,20 @@ void UMyPlayerHUDWidget::RefreshInteractionWidgets()
 	if (InteractionPromptText)
 	{
 		InteractionPromptText->SetText(CachedInteractionText);
+	}
+}
+
+void UMyPlayerHUDWidget::RefreshCrosshairWidgets()
+{
+	if (CrosshairContainer == nullptr)
+	{
+		return;
+	}
+
+	CrosshairContainer->SetVisibility(
+		bCachedCrosshairVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bCachedCrosshairVisible)
+	{
+		CrosshairContainer->SetRenderOpacity(CachedCrosshairOpacity);
 	}
 }

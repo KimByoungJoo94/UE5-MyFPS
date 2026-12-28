@@ -148,8 +148,8 @@ void UMyInteractAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandl
 
 	if (CurrentActorInfo->IsNetAuthority())
 	{
-		const TArray<AActor*> TargetActors = UAbilitySystemBlueprintLibrary::GetActorsFromTargetData(LocalTargetData, 0);
-		AMyFieldItem* TargetFieldItem = TargetActors.Num() > 0 ? Cast<AMyFieldItem>(TargetActors[0]) : nullptr;
+		const TArray<AActor*> TargetActorArray = UAbilitySystemBlueprintLibrary::GetActorsFromTargetData(LocalTargetData, 0);
+		AMyFieldItem* TargetFieldItem = TargetActorArray.Num() > 0 ? Cast<AMyFieldItem>(TargetActorArray[0]) : nullptr;
 
 		if (IsValid(TargetFieldItem) == false || TargetFieldItem->CanInteract(PlayerCharacter) == false)
 		{

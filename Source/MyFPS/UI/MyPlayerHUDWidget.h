@@ -19,6 +19,7 @@ public:
 	void UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
 	void UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InFireMode);
 	void UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText);
+	void UpdateCrosshair(bool bInVisible, float InOpacity = 1.0f);
 
 protected:
 	virtual void NativeConstruct() override;
@@ -40,27 +41,31 @@ private:
 	void RefreshAmmoWidgets();
 	void RefreshFireModeWidgets();
 	void RefreshInteractionWidgets();
+	void RefreshCrosshairWidgets();
 
 protected:
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
+	TObjectPtr<UWidget> CrosshairContainer;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UProgressBar> HealthProgressBar;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> HealthText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UWidget> AmmoContainer;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> FireModeText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> AmmoText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UWidget> InteractionContainer;
 
-	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> InteractionPromptText;
 
 private:
@@ -72,4 +77,6 @@ private:
 	EMyWeaponFireMode CachedFireMode{};
 	bool bCachedInteractionVisible = false;
 	FText CachedInteractionText;
+	bool bCachedCrosshairVisible = true;
+	float CachedCrosshairOpacity = 1.0f;
 };

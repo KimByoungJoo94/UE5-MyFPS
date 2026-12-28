@@ -11,7 +11,7 @@ class UAbilitySystemComponent;
 class UMyInventoryComponent;
 
 DECLARE_MULTICAST_DELEGATE(FOnEquippedWeaponChanged);
-DECLARE_MULTICAST_DELEGATE(FOnWeaponSlotsChanged);
+DECLARE_MULTICAST_DELEGATE(FOnWeaponSlotArrayChanged);
 
 UCLASS()
 class MYFPS_API UMyEquipmentComponent : public UActorComponent
@@ -19,14 +19,14 @@ class MYFPS_API UMyEquipmentComponent : public UActorComponent
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 MaxWeaponSlots = 4;
+	static constexpr int32 MaxWeaponSlotCount = 4;
 
 	UMyEquipmentComponent();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	AMyWeapon* GetEquippedWeapon() const { return EquippedWeapon; }
-	const TArray<int32>& GetWeaponSlots() const { return WeaponSlots; }
+	const TArray<int32>& GetWeaponSlotArray() const { return WeaponSlotArray; }
 	int32 GetActiveSlotIndex() const { return ActiveSlotIndex; }
 	int32 FindFirstEmptySlot() const;
 
@@ -41,7 +41,7 @@ public:
 
 public:
 	FOnEquippedWeaponChanged OnEquippedWeaponChanged;
-	FOnWeaponSlotsChanged OnWeaponSlotsChanged;
+	FOnWeaponSlotArrayChanged OnWeaponSlotArrayChanged;
 
 protected:
 	virtual void BeginPlay() override;
@@ -64,7 +64,7 @@ private:
 	void OnRep_EquippedWeapon();
 
 	UFUNCTION()
-	void OnRep_WeaponSlots();
+	void OnRep_WeaponSlotArray();
 
 	UFUNCTION()
 	void OnRep_ActiveSlotIndex();
@@ -82,8 +82,8 @@ private:
 	UMyInventoryComponent* ResolveInventoryComponent() const;
 
 private:
-	UPROPERTY(ReplicatedUsing = OnRep_WeaponSlots, VisibleInstanceOnly, Category = "Equipment")
-	TArray<int32> WeaponSlots;
+	UPROPERTY(ReplicatedUsing = OnRep_WeaponSlotArray, VisibleInstanceOnly, Category = "Equipment")
+	TArray<int32> WeaponSlotArray;
 
 	UPROPERTY(ReplicatedUsing = OnRep_ActiveSlotIndex, VisibleInstanceOnly, Category = "Equipment")
 	int32 ActiveSlotIndex = INDEX_NONE;
@@ -99,5 +99,5 @@ private:
 	FDelegateHandle ServerWeaponFireModeChangedHandle;
 
 	TWeakObjectPtr<UAbilitySystemComponent> GrantedAbilitySystemComponent;
-	TArray<FGameplayAbilitySpecHandle> GrantedWeaponAbilityHandles;
+	TArray<FGameplayAbilitySpecHandle> GrantedWeaponAbilityHandleArray;
 };

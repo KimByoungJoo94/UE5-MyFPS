@@ -61,7 +61,7 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
-	void CacheWidgetReferences();
+	void InitializeWeaponSlotWidgetArray();
 	void BindWidgetEvents();
 	void UnbindWidgetEvents();
 
@@ -101,27 +101,27 @@ private:
 	void OnSlot4ClearButtonClicked();
 
 protected:
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UListView> ItemList;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> EmptyText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UImage> SelectedItemIcon;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> SelectedItemNameText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> SelectedItemTypeText;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> SelectedItemDescText;
 
 private:
 	UPROPERTY(Transient)
-	TArray<FMyWeaponSlotWidgetSet> WeaponSlotWidgets;
+	TArray<FMyWeaponSlotWidgetSet> WeaponSlotWidgetArray;
 
 	TWeakObjectPtr<UMyInventoryComponent> BoundInventoryComponent;
 	TWeakObjectPtr<UMyEquipmentComponent> BoundEquipmentComponent;

@@ -18,7 +18,7 @@ void UMyInventoryComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME_CONDITION(UMyInventoryComponent, Items, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UMyInventoryComponent, ItemArray, COND_OwnerOnly);
 }
 
 const FMyInventoryItem* UMyInventoryComponent::FindItemById(int32 InInstanceId) const
@@ -28,7 +28,7 @@ const FMyInventoryItem* UMyInventoryComponent::FindItemById(int32 InInstanceId) 
 		return nullptr;
 	}
 
-	return Items.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	return ItemArray.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
 	{
 		return InEntry.InstanceId == InInstanceId;
 	});
@@ -53,7 +53,7 @@ int32 UMyInventoryComponent::GetAmmoCountByWeaponType(const FGameplayTag& InWeap
 	}
 
 	int32 TotalAmmoCount = 0;
-	for (const FMyInventoryItem& Entry : Items)
+	for (const FMyInventoryItem& Entry : ItemArray)
 	{
 		if (Entry.IsValid() == false)
 		{
@@ -77,7 +77,7 @@ FMyInventoryItem* UMyInventoryComponent::FindMutableItemById(int32 InInstanceId)
 		return nullptr;
 	}
 
-	return Items.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	return ItemArray.FindByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
 	{
 		return InEntry.InstanceId == InInstanceId;
 	});
@@ -115,7 +115,7 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 			? FMath::Clamp(InInitialAmmo, 0, WeaponDefaults->GetMaxMagazineAmmo())
 			: WeaponDefaults->GetMaxMagazineAmmo();
 
-		TArray<int32, TInlineAllocator<4>> AddedWeaponIds;
+		TArray<int32, TInlineAllocator<4>> AddedWeaponIdArray;
 		for (int32 Index = 0; Index < InCount; ++Index)
 		{
 			FMyInventoryItem NewEntry;
@@ -126,18 +126,18 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 			NewEntry.bHasSavedFireMode = true;
 			NewEntry.SavedFireMode = WeaponDefaults->GetDefaultFireMode();
 
-			Items.Add(NewEntry);
-			AddedWeaponIds.Add(NewEntry.InstanceId);
+			ItemArray.Add(NewEntry);
+			AddedWeaponIdArray.Add(NewEntry.InstanceId);
 		}
 
-		OnRep_Items();
+		OnRep_ItemArray();
 
-		for (const int32 AddedId : AddedWeaponIds)
+		for (const int32 AddedId : AddedWeaponIdArray)
 		{
 			OnWeaponItemAdded.Broadcast(AddedId);
 		}
 
-		return AddedWeaponIds.Num() > 0 ? AddedWeaponIds[0] : INDEX_NONE;
+		return AddedWeaponIdArray.Num() > 0 ? AddedWeaponIdArray[0] : INDEX_NONE;
 	}
 
 	const int32 MaxStackCount = FMath::Max(1, ItemRowData->MaxStackCount);
@@ -146,7 +146,7 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 
 	if (MaxStackCount > 1)
 	{
-		for (FMyInventoryItem& ExistingEntry : Items)
+		for (FMyInventoryItem& ExistingEntry : ItemArray)
 		{
 			if (RemainingCount <= 0)
 			{
@@ -176,7 +176,7 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 		NewEntry.InstanceId = NextInstanceId++;
 		NewEntry.ItemRowName = InItemRowName;
 		NewEntry.StackCount = StackAmount;
-		Items.Add(NewEntry);
+		ItemArray.Add(NewEntry);
 
 		if (ResultInstanceId == INDEX_NONE)
 		{
@@ -186,7 +186,7 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 		RemainingCount -= StackAmount;
 	}
 
-	OnRep_Items();
+	OnRep_ItemArray();
 	return ResultInstanceId;
 }
 
@@ -198,7 +198,7 @@ bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
 		return false;
 	}
 
-	const int32 ItemIndex = Items.IndexOfByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
+	const int32 ItemIndex = ItemArray.IndexOfByPredicate([InInstanceId](const FMyInventoryItem& InEntry)
 	{
 		return InEntry.InstanceId == InInstanceId;
 	});
@@ -207,16 +207,16 @@ bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
 		return false;
 	}
 
-	if (Items[ItemIndex].StackCount > InCount)
+	if (ItemArray[ItemIndex].StackCount > InCount)
 	{
-		Items[ItemIndex].StackCount -= InCount;
+		ItemArray[ItemIndex].StackCount -= InCount;
 	}
 	else
 	{
-		Items.RemoveAt(ItemIndex);
+		ItemArray.RemoveAt(ItemIndex);
 	}
 
-	OnRep_Items();
+	OnRep_ItemArray();
 	return true;
 }
 
@@ -232,9 +232,9 @@ int32 UMyInventoryComponent::ConsumeAmmoByWeaponType(const FGameplayTag& InWeapo
 	int32 RemainingToConsume = InMaxAmountToConsume;
 	int32 TotalConsumed = 0;
 
-	for (int32 ItemIndex = Items.Num() - 1; ItemIndex >= 0 && RemainingToConsume > 0; --ItemIndex)
+	for (int32 ItemIndex = ItemArray.Num() - 1; ItemIndex >= 0 && RemainingToConsume > 0; --ItemIndex)
 	{
-		FMyInventoryItem& Entry = Items[ItemIndex];
+		FMyInventoryItem& Entry = ItemArray[ItemIndex];
 		if (Entry.IsValid() == false)
 		{
 			continue;
@@ -254,13 +254,13 @@ int32 UMyInventoryComponent::ConsumeAmmoByWeaponType(const FGameplayTag& InWeapo
 
 		if (Entry.StackCount <= 0)
 		{
-			Items.RemoveAt(ItemIndex);
+			ItemArray.RemoveAt(ItemIndex);
 		}
 	}
 
 	if (TotalConsumed > 0)
 	{
-		OnRep_Items();
+		OnRep_ItemArray();
 	}
 
 	return TotalConsumed;
@@ -293,7 +293,7 @@ bool UMyInventoryComponent::UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSa
 	}
 
 	FoundEntry->SavedAmmo = NewAmmo;
-	OnRep_Items();
+	OnRep_ItemArray();
 	return true;
 }
 
@@ -324,11 +324,11 @@ bool UMyInventoryComponent::UpdateWeaponSavedFireMode(int32 InInstanceId, EMyWea
 
 	FoundEntry->bHasSavedFireMode = true;
 	FoundEntry->SavedFireMode = InSavedFireMode;
-	OnRep_Items();
+	OnRep_ItemArray();
 	return true;
 }
 
-void UMyInventoryComponent::OnRep_Items()
+void UMyInventoryComponent::OnRep_ItemArray()
 {
 	OnInventoryChanged.Broadcast();
 }

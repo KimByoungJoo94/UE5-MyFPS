@@ -17,7 +17,7 @@
 UMyEquipmentComponent::UMyEquipmentComponent()
 {
 	SetIsReplicatedByDefault(true);
-	WeaponSlots.Init(INDEX_NONE, MaxWeaponSlots);
+	WeaponSlotArray.Init(INDEX_NONE, MaxWeaponSlotCount);
 }
 
 void UMyEquipmentComponent::BeginPlay()
@@ -61,16 +61,16 @@ void UMyEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, WeaponSlots, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, WeaponSlotArray, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, ActiveSlotIndex, COND_OwnerOnly);
 	DOREPLIFETIME(UMyEquipmentComponent, EquippedWeapon);
 }
 
 int32 UMyEquipmentComponent::FindFirstEmptySlot() const
 {
-	for (int32 SlotIndex = 0; SlotIndex < WeaponSlots.Num(); ++SlotIndex)
+	for (int32 SlotIndex = 0; SlotIndex < WeaponSlotArray.Num(); ++SlotIndex)
 	{
-		if (WeaponSlots[SlotIndex] == INDEX_NONE)
+		if (WeaponSlotArray[SlotIndex] == INDEX_NONE)
 		{
 			return SlotIndex;
 		}
@@ -82,7 +82,7 @@ int32 UMyEquipmentComponent::FindFirstEmptySlot() const
 bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId)
 {
 	const AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlotArray.IsValidIndex(InSlotIndex) == false)
 	{
 		return false;
 	}
@@ -95,7 +95,7 @@ bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInst
 		return false;
 	}
 
-	if (WeaponSlots[InSlotIndex] == InItemInstanceId)
+	if (WeaponSlotArray[InSlotIndex] == InItemInstanceId)
 	{
 		if (ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
 		{
@@ -105,36 +105,36 @@ bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInst
 	}
 
 	int32 PreviousSlotIndex = INDEX_NONE;
-	for (int32 ExistingSlotIndex = 0; ExistingSlotIndex < WeaponSlots.Num(); ++ExistingSlotIndex)
+	for (int32 ExistingSlotIndex = 0; ExistingSlotIndex < WeaponSlotArray.Num(); ++ExistingSlotIndex)
 	{
-		if (ExistingSlotIndex != InSlotIndex && WeaponSlots[ExistingSlotIndex] == InItemInstanceId)
+		if (ExistingSlotIndex != InSlotIndex && WeaponSlotArray[ExistingSlotIndex] == InItemInstanceId)
 		{
 			PreviousSlotIndex = ExistingSlotIndex;
 			break;
 		}
 	}
 
-	const int32 PreviousTargetItemId = WeaponSlots[InSlotIndex];
+	const int32 PreviousTargetItemId = WeaponSlotArray[InSlotIndex];
 	if (PreviousSlotIndex != INDEX_NONE)
 	{
-		WeaponSlots[PreviousSlotIndex] = PreviousTargetItemId;
+		WeaponSlotArray[PreviousSlotIndex] = PreviousTargetItemId;
 	}
 
-	WeaponSlots[InSlotIndex] = InItemInstanceId;
-	OnRep_WeaponSlots();
+	WeaponSlotArray[InSlotIndex] = InItemInstanceId;
+	OnRep_WeaponSlotArray();
 
 	if (ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
 	{
 		RequestActivateSlot(InSlotIndex);
 	}
-	else if (WeaponSlots.IsValidIndex(ActiveSlotIndex))
+	else if (WeaponSlotArray.IsValidIndex(ActiveSlotIndex))
 	{
-		if (WeaponSlots[ActiveSlotIndex] == INDEX_NONE && PreviousSlotIndex == ActiveSlotIndex)
+		if (WeaponSlotArray[ActiveSlotIndex] == INDEX_NONE && PreviousSlotIndex == ActiveSlotIndex)
 		{
 			ActiveSlotIndex = InSlotIndex;
 			OnRep_ActiveSlotIndex();
 		}
-		else if (WeaponSlots[ActiveSlotIndex] != EquippedItemInstanceId)
+		else if (WeaponSlotArray[ActiveSlotIndex] != EquippedItemInstanceId)
 		{
 			ActivateSlot(ActiveSlotIndex);
 		}
@@ -146,18 +146,18 @@ bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInst
 bool UMyEquipmentComponent::ClearSlot(int32 InSlotIndex)
 {
 	const AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || WeaponSlotArray.IsValidIndex(InSlotIndex) == false)
 	{
 		return false;
 	}
 
-	if (WeaponSlots[InSlotIndex] == INDEX_NONE)
+	if (WeaponSlotArray[InSlotIndex] == INDEX_NONE)
 	{
 		return true;
 	}
 
-	WeaponSlots[InSlotIndex] = INDEX_NONE;
-	OnRep_WeaponSlots();
+	WeaponSlotArray[InSlotIndex] = INDEX_NONE;
+	OnRep_WeaponSlotArray();
 
 	if (ActiveSlotIndex == InSlotIndex)
 	{
@@ -170,7 +170,7 @@ bool UMyEquipmentComponent::ClearSlot(int32 InSlotIndex)
 void UMyEquipmentComponent::RequestAssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId)
 {
 	const AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || WeaponSlots.IsValidIndex(InSlotIndex) == false || InItemInstanceId == INDEX_NONE)
+	if (OwnerActor == nullptr || WeaponSlotArray.IsValidIndex(InSlotIndex) == false || InItemInstanceId == INDEX_NONE)
 	{
 		return;
 	}
@@ -188,7 +188,7 @@ void UMyEquipmentComponent::RequestAssignItemToSlot(int32 InSlotIndex, int32 InI
 void UMyEquipmentComponent::RequestClearSlot(int32 InSlotIndex)
 {
 	const AActor* OwnerActor = GetOwner();
-	if (OwnerActor == nullptr || WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	if (OwnerActor == nullptr || WeaponSlotArray.IsValidIndex(InSlotIndex) == false)
 	{
 		return;
 	}
@@ -215,7 +215,7 @@ void UMyEquipmentComponent::ServerClearSlot_Implementation(int32 InSlotIndex)
 
 void UMyEquipmentComponent::ServerActivateSlot_Implementation(int32 InSlotIndex)
 {
-	if (WeaponSlots.IsValidIndex(InSlotIndex) == false || WeaponSlots[InSlotIndex] == INDEX_NONE)
+	if (WeaponSlotArray.IsValidIndex(InSlotIndex) == false || WeaponSlotArray[InSlotIndex] == INDEX_NONE)
 	{
 		return;
 	}
@@ -298,12 +298,12 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 		return true;
 	}
 
-	if (WeaponSlots.IsValidIndex(InSlotIndex) == false)
+	if (WeaponSlotArray.IsValidIndex(InSlotIndex) == false)
 	{
 		return false;
 	}
 
-	const int32 TargetItemInstanceId = WeaponSlots[InSlotIndex];
+	const int32 TargetItemInstanceId = WeaponSlotArray[InSlotIndex];
 	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
 	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(TargetItemInstanceId) : nullptr;
 	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(TargetItemInstanceId) : nullptr;
@@ -354,7 +354,7 @@ void UMyEquipmentComponent::RequestActivateSlot(int32 InSlotIndex)
 
 	if (InSlotIndex != INDEX_NONE)
 	{
-		if (WeaponSlots.IsValidIndex(InSlotIndex) == false || WeaponSlots[InSlotIndex] == INDEX_NONE)
+		if (WeaponSlotArray.IsValidIndex(InSlotIndex) == false || WeaponSlotArray[InSlotIndex] == INDEX_NONE)
 		{
 			return;
 		}
@@ -403,14 +403,14 @@ void UMyEquipmentComponent::OnRep_EquippedWeapon()
 	OnEquippedWeaponChanged.Broadcast();
 }
 
-void UMyEquipmentComponent::OnRep_WeaponSlots()
+void UMyEquipmentComponent::OnRep_WeaponSlotArray()
 {
-	OnWeaponSlotsChanged.Broadcast();
+	OnWeaponSlotArrayChanged.Broadcast();
 }
 
 void UMyEquipmentComponent::OnRep_ActiveSlotIndex()
 {
-	OnWeaponSlotsChanged.Broadcast();
+	OnWeaponSlotArrayChanged.Broadcast();
 }
 
 void UMyEquipmentComponent::OnInventoryWeaponAdded(int32 InItemInstanceId)
@@ -567,13 +567,13 @@ void UMyEquipmentComponent::GrantWeaponAbilities(AMyWeapon* InWeapon)
 	if (const TSubclassOf<UGameplayAbility> FireAbilityClass = InWeapon->GetFireAbilityClass())
 	{
 		FGameplayAbilitySpec FireAbilitySpec(FireAbilityClass, 1, INDEX_NONE, InWeapon);
-		GrantedWeaponAbilityHandles.Add(AbilitySystemComponent->GiveAbility(FireAbilitySpec));
+		GrantedWeaponAbilityHandleArray.Add(AbilitySystemComponent->GiveAbility(FireAbilitySpec));
 	}
 
 	if (const TSubclassOf<UGameplayAbility> ReloadAbilityClass = InWeapon->GetReloadAbilityClass())
 	{
 		FGameplayAbilitySpec ReloadAbilitySpec(ReloadAbilityClass, 1, INDEX_NONE, InWeapon);
-		GrantedWeaponAbilityHandles.Add(AbilitySystemComponent->GiveAbility(ReloadAbilitySpec));
+		GrantedWeaponAbilityHandleArray.Add(AbilitySystemComponent->GiveAbility(ReloadAbilitySpec));
 	}
 }
 
@@ -581,7 +581,7 @@ void UMyEquipmentComponent::ClearGrantedWeaponAbilities()
 {
 	if (UAbilitySystemComponent* AbilitySystemComponent = GrantedAbilitySystemComponent.Get())
 	{
-		for (const FGameplayAbilitySpecHandle& AbilityHandle : GrantedWeaponAbilityHandles)
+		for (const FGameplayAbilitySpecHandle& AbilityHandle : GrantedWeaponAbilityHandleArray)
 		{
 			if (AbilityHandle.IsValid())
 			{
@@ -590,7 +590,7 @@ void UMyEquipmentComponent::ClearGrantedWeaponAbilities()
 		}
 	}
 
-	GrantedWeaponAbilityHandles.Reset();
+	GrantedWeaponAbilityHandleArray.Reset();
 	GrantedAbilitySystemComponent.Reset();
 }
 

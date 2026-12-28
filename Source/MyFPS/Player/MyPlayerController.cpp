@@ -41,6 +41,7 @@ void AMyPlayerController::PlayerTick(float DeltaTime)
 	Super::PlayerTick(DeltaTime);
 
 	RefreshPlayerHUDInteractionPrompt();
+	RefreshPlayerHUDCrosshair();
 }
 
 void AMyPlayerController::ToggleInventory()
@@ -74,6 +75,7 @@ void AMyPlayerController::OpenInventory()
 
 	bIsInventoryOpen = true;
 	InventoryWidget->SetVisibility(ESlateVisibility::Visible);
+	RefreshPlayerHUDCrosshair();
 
 	FlushPressedKeys();
 
@@ -96,6 +98,7 @@ void AMyPlayerController::CloseInventory()
 	{
 		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	RefreshPlayerHUDCrosshair();
 
 	SetInputMode(FInputModeGameOnly());
 	SetShowMouseCursor(false);
@@ -145,6 +148,7 @@ void AMyPlayerController::OnUnPossess()
 	RefreshPlayerHUDAmmo();
 	RefreshPlayerHUDFireMode();
 	RefreshPlayerHUDInteractionPrompt();
+	RefreshPlayerHUDCrosshair();
 
 	Super::OnUnPossess();
 }
@@ -358,8 +362,8 @@ void AMyPlayerController::BindPlayerHUDToEquipment()
 			BoundEquipmentComponent = EquipmentComponent;
 			EquippedWeaponChangedDelegateHandle = EquipmentComponent->OnEquippedWeaponChanged.AddUObject(
 				this, &ThisClass::OnEquippedWeaponChanged);
-			WeaponSlotsChangedDelegateHandle = EquipmentComponent->OnWeaponSlotsChanged.AddUObject(
-				this, &ThisClass::OnWeaponSlotsChanged);
+			WeaponSlotArrayChangedDelegateHandle = EquipmentComponent->OnWeaponSlotArrayChanged.AddUObject(
+				this, &ThisClass::OnWeaponSlotArrayChanged);
 		}
 	}
 
@@ -377,14 +381,14 @@ void AMyPlayerController::UnbindPlayerHUDFromEquipment()
 		{
 			EquipmentComponent->OnEquippedWeaponChanged.Remove(EquippedWeaponChangedDelegateHandle);
 		}
-		if (WeaponSlotsChangedDelegateHandle.IsValid())
+		if (WeaponSlotArrayChangedDelegateHandle.IsValid())
 		{
-			EquipmentComponent->OnWeaponSlotsChanged.Remove(WeaponSlotsChangedDelegateHandle);
+			EquipmentComponent->OnWeaponSlotArrayChanged.Remove(WeaponSlotArrayChangedDelegateHandle);
 		}
 	}
 
 	EquippedWeaponChangedDelegateHandle.Reset();
-	WeaponSlotsChangedDelegateHandle.Reset();
+	WeaponSlotArrayChangedDelegateHandle.Reset();
 	BoundEquipmentComponent.Reset();
 }
 
@@ -487,6 +491,32 @@ void AMyPlayerController::RefreshPlayerHUDInteractionPrompt()
 	}
 }
 
+void AMyPlayerController::RefreshPlayerHUDCrosshair()
+{
+	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const AMyPlayerCharacter* PlayerCharacter = bIsInventoryOpen ? nullptr : Cast<AMyPlayerCharacter>(GetPawn());
+	bool bNewVisible = false;
+	float NewOpacity = 0.0f;
+
+	if (PlayerCharacter && PlayerCharacter->IsAlive())
+	{
+		const float AimAlpha = PlayerCharacter->GetAimAlpha();
+		NewOpacity = 1.0f - FMath::Clamp(AimAlpha / 0.2f, 0.0f, 1.0f);
+		bNewVisible = NewOpacity > KINDA_SMALL_NUMBER;
+	}
+
+	if (bCachedCrosshairVisible != bNewVisible || FMath::IsNearlyEqual(CachedCrosshairOpacity, NewOpacity, 0.005f) == false)
+	{
+		bCachedCrosshairVisible = bNewVisible;
+		CachedCrosshairOpacity = NewOpacity;
+		PlayerHUDWidget->UpdateCrosshair(bNewVisible, NewOpacity);
+	}
+}
+
 void AMyPlayerController::BindToInventoryComponent()
 {
 	if (IsLocalController() == false)
@@ -551,7 +581,7 @@ void AMyPlayerController::OnEquippedWeaponChanged()
 	RefreshInventoryUI();
 }
 
-void AMyPlayerController::OnWeaponSlotsChanged()
+void AMyPlayerController::OnWeaponSlotArrayChanged()
 {
 	RefreshInventoryUI();
 }

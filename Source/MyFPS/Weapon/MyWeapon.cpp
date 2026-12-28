@@ -263,9 +263,9 @@ void AMyWeapon::SetAimVisualAlpha(float InAimAlpha)
 	{
 		FirstPersonMeshComponent->SetScalarParameterValueOnMaterials(AimAlphaParamName, ClampedAlpha);
 
-		TArray<USceneComponent*> AttachedChildren;
-		FirstPersonMeshComponent->GetChildrenComponents(true, AttachedChildren);
-		for (USceneComponent* ChildComp : AttachedChildren)
+		TArray<USceneComponent*> AttachedChildArray;
+		FirstPersonMeshComponent->GetChildrenComponents(true, AttachedChildArray);
+		for (USceneComponent* ChildComp : AttachedChildArray)
 		{
 			if (UMeshComponent* ChildMeshComp = Cast<UMeshComponent>(ChildComp))
 			{
@@ -353,7 +353,7 @@ float AMyWeapon::GetEquipDuration() const
 
 EMyWeaponFireMode AMyWeapon::GetDefaultFireMode() const
 {
-	return SupportedFireModes.Num() > 0 ? SupportedFireModes[0] : EMyWeaponFireMode::Single;
+	return SupportedFireModeArray.Num() > 0 ? SupportedFireModeArray[0] : EMyWeaponFireMode::Single;
 }
 
 void AMyWeapon::InitializeFireMode(EMyWeaponFireMode InFireMode)
@@ -370,14 +370,14 @@ void AMyWeapon::InitializeFireMode(EMyWeaponFireMode InFireMode)
 
 bool AMyWeapon::CycleFireMode()
 {
-	if (HasAuthority() == false || SupportedFireModes.Num() <= 1)
+	if (HasAuthority() == false || SupportedFireModeArray.Num() <= 1)
 	{
 		return false;
 	}
 
-	const int32 CurrentIndex = SupportedFireModes.IndexOfByKey(CurrentFireMode);
-	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : ((CurrentIndex + 1) % SupportedFireModes.Num());
-	const EMyWeaponFireMode NextFireMode = SupportedFireModes[NextIndex];
+	const int32 CurrentIndex = SupportedFireModeArray.IndexOfByKey(CurrentFireMode);
+	const int32 NextIndex = (CurrentIndex == INDEX_NONE) ? 0 : ((CurrentIndex + 1) % SupportedFireModeArray.Num());
+	const EMyWeaponFireMode NextFireMode = SupportedFireModeArray[NextIndex];
 	if (CurrentFireMode == NextFireMode)
 	{
 		return false;

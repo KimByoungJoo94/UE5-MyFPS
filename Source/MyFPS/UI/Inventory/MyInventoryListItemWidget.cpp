@@ -27,26 +27,6 @@ void UMyInventoryListItemWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (ItemBorder == nullptr)
-	{
-		ItemBorder = Cast<UBorder>(GetWidgetFromName(TEXT("ItemBorder")));
-	}
-
-	if (ItemIconImage == nullptr)
-	{
-		ItemIconImage = Cast<UImage>(GetWidgetFromName(TEXT("ItemIconImage")));
-	}
-
-	if (ItemNameText == nullptr)
-	{
-		ItemNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ItemNameText")));
-	}
-
-	if (ItemCountText == nullptr)
-	{
-		ItemCountText = Cast<UTextBlock>(GetWidgetFromName(TEXT("ItemCountText")));
-	}
-
 	RefreshEntryVisual();
 	RefreshSelectionHighlight(bCachedSelected);
 }

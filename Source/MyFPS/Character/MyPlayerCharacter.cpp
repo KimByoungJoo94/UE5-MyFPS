@@ -129,9 +129,9 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 		return nullptr;
 	}
 
-	TArray<AActor*> OverlappingActors;
-	GetOverlappingActors(OverlappingActors, AMyFieldItem::StaticClass());
-	if (OverlappingActors.IsEmpty())
+	TArray<AActor*> OverlappingActorArray;
+	GetOverlappingActors(OverlappingActorArray, AMyFieldItem::StaticClass());
+	if (OverlappingActorArray.IsEmpty())
 	{
 		return nullptr;
 	}
@@ -151,7 +151,7 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 	AMyFieldItem* BestFieldItem = nullptr;
 	float BestScore = -MAX_flt;
 
-	for (AActor* CandidateActor : OverlappingActors)
+	for (AActor* CandidateActor : OverlappingActorArray)
 	{
 		AMyFieldItem* FieldItem = Cast<AMyFieldItem>(CandidateActor);
 		if (IsValid(FieldItem) == false || FieldItem->CanInteract(this) == false)
@@ -997,9 +997,9 @@ bool AMyPlayerCharacter::TryActivateEquippedWeaponFire()
 		return false;
 	}
 
-	FGameplayTagContainer FireAbilityTags;
-	FireAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Fire);
-	return AbilitySystemComponent->TryActivateAbilitiesByTag(FireAbilityTags);
+	FGameplayTagContainer FireAbilityTagContainer;
+	FireAbilityTagContainer.AddTag(MyGameplayTags::Ability_Weapon_Fire);
+	return AbilitySystemComponent->TryActivateAbilitiesByTag(FireAbilityTagContainer);
 }
 
 void AMyPlayerCharacter::StartAimInput()
@@ -1039,9 +1039,9 @@ void AMyPlayerCharacter::ReloadInput()
 
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
-		FGameplayTagContainer ReloadAbilityTags;
-		ReloadAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Reload);
-		AbilitySystemComponent->TryActivateAbilitiesByTag(ReloadAbilityTags);
+		FGameplayTagContainer ReloadAbilityTagContainer;
+		ReloadAbilityTagContainer.AddTag(MyGameplayTags::Ability_Weapon_Reload);
+		AbilitySystemComponent->TryActivateAbilitiesByTag(ReloadAbilityTagContainer);
 	}
 }
 
@@ -1073,9 +1073,9 @@ void AMyPlayerCharacter::InteractInput()
 
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
-		FGameplayTagContainer InteractAbilityTags;
-		InteractAbilityTags.AddTag(MyGameplayTags::Ability_Interaction);
-		AbilitySystemComponent->TryActivateAbilitiesByTag(InteractAbilityTags);
+		FGameplayTagContainer InteractAbilityTagContainer;
+		InteractAbilityTagContainer.AddTag(MyGameplayTags::Ability_Interaction);
+		AbilitySystemComponent->TryActivateAbilitiesByTag(InteractAbilityTagContainer);
 	}
 }
 

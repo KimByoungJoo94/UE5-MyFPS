@@ -57,6 +57,7 @@ private:
 	void RefreshPlayerHUDAmmo();
 	void RefreshPlayerHUDFireMode();
 	void RefreshPlayerHUDInteractionPrompt();
+	void RefreshPlayerHUDCrosshair();
 
 	void BindToInventoryComponent();
 	void UnbindFromInventoryComponent();
@@ -65,7 +66,7 @@ private:
 	void OnHealthAttributeChanged(const FOnAttributeChangeData& InChangeData);
 	void OnMaxHealthAttributeChanged(const FOnAttributeChangeData& InChangeData);
 	void OnEquippedWeaponChanged();
-	void OnWeaponSlotsChanged();
+	void OnWeaponSlotArrayChanged();
 	void OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
 	void OnWeaponFireModeChanged(EMyWeaponFireMode InFireMode);
 	void OnInventoryChanged();
@@ -92,7 +93,7 @@ private:
 
 	TWeakObjectPtr<UMyEquipmentComponent> BoundEquipmentComponent;
 	FDelegateHandle EquippedWeaponChangedDelegateHandle;
-	FDelegateHandle WeaponSlotsChangedDelegateHandle;
+	FDelegateHandle WeaponSlotArrayChangedDelegateHandle;
 
 	TWeakObjectPtr<AMyWeapon> BoundWeapon;
 	FDelegateHandle WeaponAmmoChangedDelegateHandle;
@@ -103,4 +104,6 @@ private:
 
 	bool bCachedInteractionVisible = false;
 	FText CachedInteractionText;
+	bool bCachedCrosshairVisible = true;
+	float CachedCrosshairOpacity = 1.0f;
 };

@@ -21,7 +21,7 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	const TArray<FMyInventoryItem>& GetItems() const { return Items; }
+	const TArray<FMyInventoryItem>& GetItemArray() const { return ItemArray; }
 	const FMyInventoryItem* FindItemById(int32 InInstanceId) const;
 	const FMyItemTableRowData* FindItemRowData(int32 InInstanceId) const;
 	int32 GetAmmoCountByWeaponType(const FGameplayTag& InWeaponTypeTag) const;
@@ -38,13 +38,13 @@ public:
 
 private:
 	UFUNCTION()
-	void OnRep_Items();
+	void OnRep_ItemArray();
 
 	FMyInventoryItem* FindMutableItemById(int32 InInstanceId);
 
 private:
-	UPROPERTY(ReplicatedUsing = OnRep_Items, VisibleInstanceOnly, Category = "Inventory")
-	TArray<FMyInventoryItem> Items;
+	UPROPERTY(ReplicatedUsing = OnRep_ItemArray, VisibleInstanceOnly, Category = "Inventory")
+	TArray<FMyInventoryItem> ItemArray;
 
 	int32 NextInstanceId = 1;
 };

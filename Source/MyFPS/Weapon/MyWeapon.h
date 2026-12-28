@@ -68,12 +68,12 @@ public:
 	float GetMaxRange() const { return MaxRange; }
 	float GetFireInterval() const { return FireInterval; }
 
-	const TArray<EMyWeaponFireMode>& GetSupportedFireModes() const { return SupportedFireModes; }
+	const TArray<EMyWeaponFireMode>& GetSupportedFireModeArray() const { return SupportedFireModeArray; }
 	EMyWeaponFireMode GetCurrentFireMode() const { return CurrentFireMode; }
 	EMyWeaponFireMode GetDefaultFireMode() const;
 	bool IsAutomaticFireMode() const { return CurrentFireMode == EMyWeaponFireMode::Auto; }
-	bool CanCycleFireMode() const { return SupportedFireModes.Num() > 1; }
-	bool SupportsFireMode(EMyWeaponFireMode InFireMode) const { return SupportedFireModes.Contains(InFireMode); }
+	bool CanCycleFireMode() const { return SupportedFireModeArray.Num() > 1; }
+	bool SupportsFireMode(EMyWeaponFireMode InFireMode) const { return SupportedFireModeArray.Contains(InFireMode); }
 	void InitializeFireMode(EMyWeaponFireMode InFireMode);
 	bool CycleFireMode();
 
@@ -177,7 +177,7 @@ private:
 	float FireInterval = 0.25f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon|Combat", meta = (AllowPrivateAccess = "true"))
-	TArray<EMyWeaponFireMode> SupportedFireModes = { EMyWeaponFireMode::Single };
+	TArray<EMyWeaponFireMode> SupportedFireModeArray = { EMyWeaponFireMode::Single };
 
 	UPROPERTY(ReplicatedUsing = OnRep_CurrentFireMode, VisibleInstanceOnly, Category = "Weapon|Combat")
 	EMyWeaponFireMode CurrentFireMode = EMyWeaponFireMode::Single;

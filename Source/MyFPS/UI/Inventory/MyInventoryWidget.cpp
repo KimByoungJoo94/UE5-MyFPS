@@ -28,14 +28,14 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 	BoundInventoryComponent = InInventoryComponent;
 	BoundEquipmentComponent = InEquipmentComponent;
 
-	CacheWidgetReferences();
+	InitializeWeaponSlotWidgetArray();
 
-	const TArray<FMyInventoryItem> EmptyItems;
-	const TArray<FMyInventoryItem>& Items = InInventoryComponent ? InInventoryComponent->GetItems() : EmptyItems;
+	const TArray<FMyInventoryItem> EmptyItemArray;
+	const TArray<FMyInventoryItem>& ItemArray = InInventoryComponent ? InInventoryComponent->GetItemArray() : EmptyItemArray;
 
 	if (EmptyText)
 	{
-		EmptyText->SetVisibility(Items.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		EmptyText->SetVisibility(ItemArray.IsEmpty() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	const int32 PreviousSelectedInstanceId = SelectedItemInstanceId;
@@ -48,7 +48,7 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 		TGuardValue<bool> RefreshGuard(bIsRefreshingList, true);
 
 		ItemList->ClearListItems();
-		for (const FMyInventoryItem& ItemEntry : Items)
+		for (const FMyInventoryItem& ItemEntry : ItemArray)
 		{
 			if (ItemEntry.IsValid() == false)
 			{
@@ -93,7 +93,7 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 		const FMyInventoryItem* FoundItem = InInventoryComponent ? InInventoryComponent->FindItemById(PreviousSelectedInstanceId) : nullptr;
 		if (FoundItem == nullptr)
 		{
-			SelectedItemInstanceId = Items.Num() > 0 ? Items[0].InstanceId : INDEX_NONE;
+			SelectedItemInstanceId = ItemArray.Num() > 0 ? ItemArray[0].InstanceId : INDEX_NONE;
 		}
 	}
 
@@ -110,7 +110,7 @@ void UMyInventoryWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	CacheWidgetReferences();
+	InitializeWeaponSlotWidgetArray();
 	BindWidgetEvents();
 
 	RefreshSelectedItemDetails();
@@ -160,43 +160,13 @@ FReply UMyInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
-void UMyInventoryWidget::CacheWidgetReferences()
+void UMyInventoryWidget::InitializeWeaponSlotWidgetArray()
 {
-	if (ItemList == nullptr)
-	{
-		ItemList = Cast<UListView>(GetWidgetFromName(TEXT("ItemList")));
-	}
-
-	if (EmptyText == nullptr)
-	{
-		EmptyText = Cast<UTextBlock>(GetWidgetFromName(TEXT("EmptyText")));
-	}
-
-	if (SelectedItemIcon == nullptr)
-	{
-		SelectedItemIcon = Cast<UImage>(GetWidgetFromName(TEXT("SelectedItemIcon")));
-	}
-
-	if (SelectedItemNameText == nullptr)
-	{
-		SelectedItemNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SelectedItemNameText")));
-	}
-
-	if (SelectedItemTypeText == nullptr)
-	{
-		SelectedItemTypeText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SelectedItemTypeText")));
-	}
-
-	if (SelectedItemDescText == nullptr)
-	{
-		SelectedItemDescText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SelectedItemDescText")));
-	}
-
-	WeaponSlotWidgets.SetNum(UMyEquipmentComponent::MaxWeaponSlots);
-	for (int32 SlotIdx = 0; SlotIdx < UMyEquipmentComponent::MaxWeaponSlots; ++SlotIdx)
+	WeaponSlotWidgetArray.SetNum(UMyEquipmentComponent::MaxWeaponSlotCount);
+	for (int32 SlotIdx = 0; SlotIdx < UMyEquipmentComponent::MaxWeaponSlotCount; ++SlotIdx)
 	{
 		const int32 DisplayNumber = SlotIdx + 1;
-		FMyWeaponSlotWidgetSet& SlotSet = WeaponSlotWidgets[SlotIdx];
+		FMyWeaponSlotWidgetSet& SlotSet = WeaponSlotWidgetArray[SlotIdx];
 
 		if (SlotSet.SlotBorder == nullptr)
 		{
@@ -244,51 +214,51 @@ void UMyInventoryWidget::BindWidgetEvents()
 		ItemList->OnItemClicked().AddUObject(this, &ThisClass::OnItemListClicked);
 	}
 
-	if (WeaponSlotWidgets.IsValidIndex(0))
+	if (WeaponSlotWidgetArray.IsValidIndex(0))
 	{
-		if (WeaponSlotWidgets[0].SlotAssignButton)
+		if (WeaponSlotWidgetArray[0].SlotAssignButton)
 		{
-			WeaponSlotWidgets[0].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1AssignButtonClicked);
+			WeaponSlotWidgetArray[0].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1AssignButtonClicked);
 		}
-		if (WeaponSlotWidgets[0].SlotClearButton)
+		if (WeaponSlotWidgetArray[0].SlotClearButton)
 		{
-			WeaponSlotWidgets[0].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1ClearButtonClicked);
+			WeaponSlotWidgetArray[0].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1ClearButtonClicked);
 		}
 	}
 
-	if (WeaponSlotWidgets.IsValidIndex(1))
+	if (WeaponSlotWidgetArray.IsValidIndex(1))
 	{
-		if (WeaponSlotWidgets[1].SlotAssignButton)
+		if (WeaponSlotWidgetArray[1].SlotAssignButton)
 		{
-			WeaponSlotWidgets[1].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2AssignButtonClicked);
+			WeaponSlotWidgetArray[1].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2AssignButtonClicked);
 		}
-		if (WeaponSlotWidgets[1].SlotClearButton)
+		if (WeaponSlotWidgetArray[1].SlotClearButton)
 		{
-			WeaponSlotWidgets[1].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2ClearButtonClicked);
+			WeaponSlotWidgetArray[1].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2ClearButtonClicked);
 		}
 	}
 
-	if (WeaponSlotWidgets.IsValidIndex(2))
+	if (WeaponSlotWidgetArray.IsValidIndex(2))
 	{
-		if (WeaponSlotWidgets[2].SlotAssignButton)
+		if (WeaponSlotWidgetArray[2].SlotAssignButton)
 		{
-			WeaponSlotWidgets[2].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3AssignButtonClicked);
+			WeaponSlotWidgetArray[2].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3AssignButtonClicked);
 		}
-		if (WeaponSlotWidgets[2].SlotClearButton)
+		if (WeaponSlotWidgetArray[2].SlotClearButton)
 		{
-			WeaponSlotWidgets[2].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3ClearButtonClicked);
+			WeaponSlotWidgetArray[2].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3ClearButtonClicked);
 		}
 	}
 
-	if (WeaponSlotWidgets.IsValidIndex(3))
+	if (WeaponSlotWidgetArray.IsValidIndex(3))
 	{
-		if (WeaponSlotWidgets[3].SlotAssignButton)
+		if (WeaponSlotWidgetArray[3].SlotAssignButton)
 		{
-			WeaponSlotWidgets[3].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4AssignButtonClicked);
+			WeaponSlotWidgetArray[3].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4AssignButtonClicked);
 		}
-		if (WeaponSlotWidgets[3].SlotClearButton)
+		if (WeaponSlotWidgetArray[3].SlotClearButton)
 		{
-			WeaponSlotWidgets[3].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4ClearButtonClicked);
+			WeaponSlotWidgetArray[3].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4ClearButtonClicked);
 		}
 	}
 }
@@ -301,7 +271,7 @@ void UMyInventoryWidget::UnbindWidgetEvents()
 		ItemList->OnItemClicked().RemoveAll(this);
 	}
 
-	for (FMyWeaponSlotWidgetSet& SlotSet : WeaponSlotWidgets)
+	for (FMyWeaponSlotWidgetSet& SlotSet : WeaponSlotWidgetArray)
 	{
 		if (SlotSet.SlotAssignButton)
 		{
@@ -451,15 +421,15 @@ void UMyInventoryWidget::RefreshWeaponSlotCards()
 {
 	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
 	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
-	const TArray<int32> EmptySlots;
-	const TArray<int32>& WeaponSlots = EquipmentComponent ? EquipmentComponent->GetWeaponSlots() : EmptySlots;
+	const TArray<int32> EmptySlotArray;
+	const TArray<int32>& WeaponSlotArray = EquipmentComponent ? EquipmentComponent->GetWeaponSlotArray() : EmptySlotArray;
 	const int32 ActiveSlotIndex = EquipmentComponent ? EquipmentComponent->GetActiveSlotIndex() : INDEX_NONE;
 	const bool bCanAssignSelected = IsSelectedItemAssignableWeapon();
 
-	for (int32 SlotIdx = 0; SlotIdx < WeaponSlotWidgets.Num(); ++SlotIdx)
+	for (int32 SlotIdx = 0; SlotIdx < WeaponSlotWidgetArray.Num(); ++SlotIdx)
 	{
-		FMyWeaponSlotWidgetSet& SlotSet = WeaponSlotWidgets[SlotIdx];
-		const int32 AssignedItemId = WeaponSlots.IsValidIndex(SlotIdx) ? WeaponSlots[SlotIdx] : INDEX_NONE;
+		FMyWeaponSlotWidgetSet& SlotSet = WeaponSlotWidgetArray[SlotIdx];
+		const int32 AssignedItemId = WeaponSlotArray.IsValidIndex(SlotIdx) ? WeaponSlotArray[SlotIdx] : INDEX_NONE;
 		const FMyInventoryItem* SlotItem = (InventoryComponent && AssignedItemId != INDEX_NONE)
 			? InventoryComponent->FindItemById(AssignedItemId)
 			: nullptr;
@@ -612,8 +582,8 @@ int32 UMyInventoryWidget::FindAssignedSlotForItem(int32 InItemInstanceId) const
 		return INDEX_NONE;
 	}
 
-	const TArray<int32>& WeaponSlots = EquipmentComponent->GetWeaponSlots();
-	return WeaponSlots.IndexOfByKey(InItemInstanceId);
+	const TArray<int32>& WeaponSlotArray = EquipmentComponent->GetWeaponSlotArray();
+	return WeaponSlotArray.IndexOfByKey(InItemInstanceId);
 }
 
 bool UMyInventoryWidget::IsSelectedItemAssignableWeapon() const
