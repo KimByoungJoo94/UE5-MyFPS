@@ -23,7 +23,7 @@ class MYFPS_API AMyPlayerCharacter : public AMyCharacter
 	GENERATED_BODY()
 
 public:
-	AMyPlayerCharacter();
+	explicit AMyPlayerCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override { return InitializedAbilitySystemComponent.Get(); }
 	virtual USkeletalMeshComponent* GetFirstPersonMesh() const override { return FirstPersonMesh; }
@@ -69,6 +69,10 @@ private:
 
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
+	void StartJumpInput();
+	void ToggleSprintInput();
+	void StopSprinting();
+	void ToggleCrouchInput();
 	void StartPrimaryAttackInput();
 	void TriggeredPrimaryAttackInput();
 	void StopPrimaryAttackInput();
@@ -107,6 +111,30 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TObjectPtr<UAnimMontage> UnarmedAttackMontage;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Sprint", meta = (ClampMin = "0.0", ClampMax = "25.0"))
+	float SprintFieldOfViewOffset = 6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Sprint", meta = (ClampMin = "1.0"))
+	float SprintFieldOfViewInterpSpeed = 8.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "0.0", ClampMax = "80.0"))
+	float FirstPersonCrouchOffsetZ = 48.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Crouch", meta = (ClampMin = "1.0"))
+	float FirstPersonCrouchInterpSpeed = 12.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0.0", ClampMax = "90.0"))
+	float FirstPersonSlideOffsetZ = 62.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "0.0", ClampMax = "25.0"))
+	float SlideFieldOfViewOffset = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "-15.0", ClampMax = "15.0"))
+	float SlideCameraRollAngle = -6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Slide", meta = (ClampMin = "1.0"))
+	float SlideCameraInterpSpeed = 12.0f;
+
 	UPROPERTY(Transient)
 	TSubclassOf<UAnimInstance> CachedDefaultFirstPersonAnimClass;
 
@@ -120,6 +148,9 @@ private:
 	bool bWantsToAim = false;
 	bool bAimingTagApplied = false;
 	float CurrentAimAlpha = 0.0f;
+	float CurrentSprintCameraAlpha = 0.0f;
+	float CurrentSlideCameraAlpha = 0.0f;
+	float CurrentFirstPersonCrouchOffsetZ = 0.0f;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;

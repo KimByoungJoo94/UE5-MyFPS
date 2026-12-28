@@ -24,6 +24,7 @@
 #include "Ability/MyEquipAbility.h"
 #include "Ability/MyInteractAbility.h"
 #include "Common/MyGameplayTags.h"
+#include "Component/MyCharacterMovementComponent.h"
 #include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
 #include "Data/DataAsset/MyPlayerInputDataAsset.h"
@@ -35,7 +36,8 @@
 #include "Subsystem/MyGameDataSubsystem.h"
 #include "Weapon/MyWeapon.h"
 
-AMyPlayerCharacter::AMyPlayerCharacter()
+AMyPlayerCharacter::AMyPlayerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
@@ -176,6 +178,27 @@ AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
 
 void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
+	const bool bCurrentlySliding = IsSliding();
+	if (IsLocallyControlled() && FirstPersonMesh)
+	{
+		float TargetVerticalOffsetZ = 0.0f;
+		if (bCurrentlySliding)
+		{
+			TargetVerticalOffsetZ = -FirstPersonSlideOffsetZ;
+		}
+		else if (bIsCrouched)
+		{
+			TargetVerticalOffsetZ = -FirstPersonCrouchOffsetZ;
+		}
+
+		CurrentFirstPersonCrouchOffsetZ = FMath::FInterpTo(
+			CurrentFirstPersonCrouchOffsetZ,
+			TargetVerticalOffsetZ,
+			DeltaTime,
+			FirstPersonCrouchInterpSpeed);
+		FirstPersonMesh->SetRelativeLocation(FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ));
+	}
+
 	Super::CalcCamera(DeltaTime, OutResult);
 
 	if (IsLocallyControlled() == false)
@@ -189,6 +212,40 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 	const bool bShouldAim = bWantsToAim && bHasValidAdsTarget && CanAimCurrently();
 
 	SetAimingTagActive(bShouldAim);
+
+	const UCharacterMovementComponent* MoveComponent = GetCharacterMovement();
+	const bool bShouldApplySprintFOV = (bShouldAim == false) &&
+		(bCurrentlySliding == false) &&
+		IsSprinting() &&
+		MoveComponent != nullptr &&
+		GetVelocity().SizeSquared2D() > FMath::Square(MoveComponent->MaxWalkSpeed + 10.0f);
+	CurrentSprintCameraAlpha = FMath::FInterpTo(
+		CurrentSprintCameraAlpha,
+		bShouldApplySprintFOV ? 1.0f : 0.0f,
+		DeltaTime,
+		SprintFieldOfViewInterpSpeed);
+
+	CurrentSlideCameraAlpha = FMath::FInterpTo(
+		CurrentSlideCameraAlpha,
+		bCurrentlySliding ? 1.0f : 0.0f,
+		DeltaTime,
+		SlideCameraInterpSpeed);
+
+	if (CurrentSprintCameraAlpha > KINDA_SMALL_NUMBER && SprintFieldOfViewOffset > KINDA_SMALL_NUMBER)
+	{
+		const float SmoothedSprintAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentSprintCameraAlpha, 1.5f);
+		OutResult.FOV += SprintFieldOfViewOffset * SmoothedSprintAlpha;
+	}
+
+	if (CurrentSlideCameraAlpha > KINDA_SMALL_NUMBER)
+	{
+		const float SmoothedSlideAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentSlideCameraAlpha, 1.5f);
+		if (bShouldAim == false && SlideFieldOfViewOffset > KINDA_SMALL_NUMBER)
+		{
+			OutResult.FOV += SlideFieldOfViewOffset * SmoothedSlideAlpha;
+		}
+		OutResult.Rotation.Roll += SlideCameraRollAngle * SmoothedSlideAlpha * (1.0f - CurrentAimAlpha);
+	}
 
 	const float TargetAlpha = bShouldAim ? 1.0f : 0.0f;
 	const float InterpSpeed = IsValid(EquippedWeapon) ? EquippedWeapon->GetAimInterpSpeed() : 14.0f;
@@ -286,7 +343,7 @@ void AMyPlayerCharacter::EnsureDualMeshSetup()
 		{
 			FirstPersonMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		}
-		FirstPersonMesh->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		FirstPersonMesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ), FRotator::ZeroRotator);
 		FirstPersonMesh->SetOnlyOwnerSee(true);
 		FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 		FirstPersonMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -501,10 +558,21 @@ void AMyPlayerCharacter::UnPossessed()
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	CurrentAimAlpha = 0.0f;
+	CurrentSprintCameraAlpha = 0.0f;
+	CurrentSlideCameraAlpha = 0.0f;
+	CurrentFirstPersonCrouchOffsetZ = 0.0f;
 	SetAimingTagActive(false);
+	UnCrouch();
+
+	if (UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement())
+	{
+		MyMovementComponent->ResetMovementState();
+	}
 
 	if (FirstPersonMesh)
 	{
+		FirstPersonMesh->SetRelativeLocation(FVector::ZeroVector);
+
 		if (AController* PlayerController = GetController())
 		{
 			FirstPersonMesh->RemoveTickPrerequisiteActor(PlayerController);
@@ -576,9 +644,19 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 		if (InputDataAsset->JumpAction)
 		{
-			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::StartJumpInput);
 			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 			EnhancedInputComponent->BindAction(InputDataAsset->JumpAction, ETriggerEvent::Canceled, this, &ACharacter::StopJumping);
+		}
+
+		if (InputDataAsset->SprintAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->SprintAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ToggleSprintInput);
+		}
+
+		if (InputDataAsset->CrouchAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->CrouchAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ToggleCrouchInput);
 		}
 
 		if (InputDataAsset->PrimaryAttackAction)
@@ -704,6 +782,140 @@ void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 	AddControllerPitchInput(LookAxis.Y);
 }
 
+void AMyPlayerCharacter::StartJumpInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement();
+	if (MyMovementComponent && MyMovementComponent->IsSliding())
+	{
+		MyMovementComponent->CancelSlide();
+		UnCrouch();
+		return;
+	}
+
+	if (bIsCrouched || (MyMovementComponent && MyMovementComponent->bWantsToCrouch))
+	{
+		UnCrouch();
+		return;
+	}
+
+	Jump();
+}
+
+void AMyPlayerCharacter::ToggleSprintInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement();
+	if (MyMovementComponent == nullptr)
+	{
+		return;
+	}
+
+	if (MyMovementComponent->WantsToSprint())
+	{
+		StopSprinting();
+		return;
+	}
+
+	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+		{
+			return;
+		}
+	}
+
+	bWantsToPrimaryAttack = false;
+	StopAimInput();
+	if (MyMovementComponent->IsSliding())
+	{
+		MyMovementComponent->CancelSlide();
+	}
+	if (bIsCrouched || MyMovementComponent->bWantsToCrouch)
+	{
+		UnCrouch();
+	}
+	MyMovementComponent->SetSprintRequested(true);
+}
+
+void AMyPlayerCharacter::StopSprinting()
+{
+	if (UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement())
+	{
+		MyMovementComponent->SetSprintRequested(false);
+	}
+}
+
+void AMyPlayerCharacter::ToggleCrouchInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	UMyCharacterMovementComponent* MyMovementComponent = GetMyCharacterMovement();
+	if (MyMovementComponent == nullptr)
+	{
+		return;
+	}
+
+	if (MyMovementComponent->IsSliding())
+	{
+		MyMovementComponent->CancelSlide();
+		return;
+	}
+
+	if (bIsCrouched || MyMovementComponent->bWantsToCrouch)
+	{
+		UnCrouch();
+		return;
+	}
+
+	if (MyMovementComponent->TryStartSlide())
+	{
+		Crouch();
+		return;
+	}
+
+	if (MyMovementComponent->IsMovingOnGround())
+	{
+		StopSprinting();
+		Crouch();
+	}
+}
+
 void AMyPlayerCharacter::StartPrimaryAttackInput()
 {
 	if (IsAlive() == false)
@@ -720,6 +932,8 @@ void AMyPlayerCharacter::StartPrimaryAttackInput()
 			return;
 		}
 	}
+
+	StopSprinting();
 
 	if (EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr)
 	{
@@ -795,6 +1009,7 @@ void AMyPlayerCharacter::StartAimInput()
 		return;
 	}
 
+	StopSprinting();
 	bWantsToAim = true;
 }
 
@@ -820,6 +1035,7 @@ void AMyPlayerCharacter::ReloadInput()
 	}
 
 	bWantsToPrimaryAttack = false;
+	StopSprinting();
 
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
@@ -868,6 +1084,7 @@ void AMyPlayerCharacter::InventoryInput()
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	SetAimingTagActive(false);
+	StopSprinting();
 
 	if (AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
 	{

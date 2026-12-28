@@ -15,5 +15,8 @@ namespace MyGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Weapon_Firing, "State.Weapon.Firing");
 	UE_DEFINE_GAMEPLAY_TAG(State_Weapon_Reloading, "State.Weapon.Reloading");
 	UE_DEFINE_GAMEPLAY_TAG(State_Weapon_Aiming, "State.Weapon.Aiming");
+	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Sprinting, "State.Movement.Sprinting");
+	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Crouching, "State.Movement.Crouching");
+	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Sliding, "State.Movement.Sliding");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");
 }
