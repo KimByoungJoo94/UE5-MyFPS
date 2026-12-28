@@ -322,7 +322,11 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 		? InventoryItem->SavedFireMode
 		: (WeaponDefaults ? WeaponDefaults->GetDefaultFireMode() : EMyWeaponFireMode::Single);
 
-	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponData.WeaponClass, InventoryItem->SavedAmmo, InitialFireMode);
+	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(
+		ItemRowData->WeaponData.WeaponClass,
+		InventoryItem->ItemRowName,
+		InventoryItem->SavedAmmo,
+		InitialFireMode);
 	if (IsValid(NewWeapon) == false)
 	{
 		return false;
@@ -464,7 +468,10 @@ void UMyEquipmentComponent::SyncEquippedWeaponFireModeToInventory()
 }
 
 AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(
-	TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo, EMyWeaponFireMode InInitialFireMode)
+	TSubclassOf<AMyWeapon> InWeaponClass,
+	FName InItemRowName,
+	int32 InInitialAmmo,
+	EMyWeaponFireMode InInitialFireMode)
 {
 	AActor* OwnerActor = GetOwner();
 	const AMyWeapon* WeaponDefaults = InWeaponClass ? InWeaponClass.GetDefaultObject() : nullptr;
@@ -512,6 +519,7 @@ AMyWeapon* UMyEquipmentComponent::SpawnAndAttachWeapon(
 		NewWeapon->SetActorRelativeTransform(NewWeapon->GetEquipRelativeTransform());
 	}
 
+	NewWeapon->InitializeItemRowName(InItemRowName);
 	NewWeapon->InitializeAmmo(InInitialAmmo);
 	NewWeapon->InitializeFireMode(InInitialFireMode);
 	return NewWeapon;

@@ -31,8 +31,10 @@
 #include "Component/MyInventoryComponent.h"
 #include "Data/DataAsset/MyPlayerInputDataAsset.h"
 #include "Data/DataAsset/MyWeaponAnimDataAsset.h"
+#include "Data/DataTable/MyWeaponRecoilTableRowData.h"
 #include "Item/MyFieldItem.h"
 #include "MyFPS.h"
+#include "Player/MyPlayerCameraManager.h"
 #include "Player/MyPlayerController.h"
 #include "Player/MyPlayerState.h"
 #include "Subsystem/MyGameDataSubsystem.h"
@@ -185,6 +187,7 @@ void AMyPlayerCharacter::Tick(float DeltaSeconds)
 	if (IsLocallyControlled())
 	{
 		UpdateHoldBreathState(DeltaSeconds);
+		UpdateWeaponRecoil(DeltaSeconds);
 
 		if (FirstPersonMesh)
 		{
@@ -543,6 +546,7 @@ void AMyPlayerCharacter::RefreshEquipmentAnimation()
 	if (bWeaponActorChanged)
 	{
 		CurrentAimAlpha = 0.0f;
+		ResetWeaponRecoilState();
 	}
 
 	if (bWeaponActorChanged && bHasEquippedWeapon)
@@ -614,6 +618,7 @@ void AMyPlayerCharacter::UnPossessed()
 	CurrentSlideCameraAlpha = 0.0f;
 	CurrentFirstPersonCrouchOffsetZ = 0.0f;
 	ResetViewBobAndSwayState();
+	ResetWeaponRecoilState();
 	SetAimingTagActive(false);
 	UnCrouch();
 
@@ -838,9 +843,32 @@ void AMyPlayerCharacter::MoveInput(const FInputActionValue& InValue)
 void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 {
 	const FVector2D& LookAxis = InValue.Get<FVector2D>();
+	const FRotator ControlRotBefore = GetControlRotation();
 
 	AddControllerYawInput(LookAxis.X);
 	AddControllerPitchInput(LookAxis.Y);
+
+	const FRotator ControlRotAfter = GetControlRotation();
+	const float UserPitchDelta = FRotator::NormalizeAxis(ControlRotAfter.Pitch - ControlRotBefore.Pitch);
+	const float UserYawDelta = FRotator::NormalizeAxis(ControlRotAfter.Yaw - ControlRotBefore.Yaw);
+
+	if (UserPitchDelta < 0.0f && RecoverableRecoilOffset.Y > 0.0f)
+	{
+		RecoverableRecoilOffset.Y = FMath::Max(0.0f, RecoverableRecoilOffset.Y + UserPitchDelta);
+	}
+
+	if (FMath::Abs(RecoverableRecoilOffset.X) > KINDA_SMALL_NUMBER &&
+		(UserYawDelta * RecoverableRecoilOffset.X) < 0.0f)
+	{
+		if (FMath::Abs(UserYawDelta) >= FMath::Abs(RecoverableRecoilOffset.X))
+		{
+			RecoverableRecoilOffset.X = 0.0f;
+		}
+		else
+		{
+			RecoverableRecoilOffset.X += UserYawDelta;
+		}
+	}
 }
 
 void AMyPlayerCharacter::StartJumpInput()
@@ -1313,6 +1341,8 @@ void AMyPlayerCharacter::ReloadInput()
 	bWantsToPrimaryAttack = false;
 	StopHoldBreath();
 	StopSprinting();
+	PendingRecoilKick = FVector2D::ZeroVector;
+	RecoverableRecoilOffset = FVector2D::ZeroVector;
 
 	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
@@ -1361,6 +1391,7 @@ void AMyPlayerCharacter::InventoryInput()
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	StopHoldBreath();
+	ResetWeaponRecoilState();
 	SetAimingTagActive(false);
 	StopSprinting();
 
@@ -1642,6 +1673,14 @@ void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
 
 		HandLocalOffsetLocation.Z += CurrentVerticalSwayRatio * WeaponAirVerticalOffsetMax * HipFireHandWeight;
 		HandLocalOffsetRotation.Pitch += CurrentVerticalSwayRatio * WeaponAirPitchAngleMax * HipFireHandWeight;
+
+		HandLocalOffsetRotation.Pitch += CurrentWeaponRecoilPitch * HipFireHandWeight;
+		HandLocalOffsetRotation.Roll += CurrentWeaponRecoilRoll * HipFireHandWeight;
+	}
+
+	if (CurrentWeaponRecoilKickback > KINDA_SMALL_NUMBER)
+	{
+		HandLocalOffsetLocation.X -= CurrentWeaponRecoilKickback;
 	}
 
 	const FTransform FinalCamTransform(InOutCameraView.Rotation, InOutCameraView.Location);
@@ -1670,6 +1709,136 @@ void AMyPlayerCharacter::ResetViewBobAndSwayState()
 	PreviousSwayControlRotation = FRotator::ZeroRotator;
 	bHasPreviousSwayControlRotation = false;
 	LastViewSwayUpdateFrame = 0;
+}
+
+void AMyPlayerCharacter::ApplyWeaponFireRecoil(const AMyWeapon* InWeapon)
+{
+	if (IsLocallyControlled() == false || IsAlive() == false || IsValid(InWeapon) == false)
+	{
+		return;
+	}
+
+	static const FMyWeaponRecoilTableRowData DefaultRecoilData;
+	const FMyWeaponRecoilTableRowData* ResolvedRecoil = InWeapon->ResolveWeaponRecoilData(GetAbilitySystemComponent());
+	const FMyWeaponRecoilTableRowData& RecoilData = ResolvedRecoil ? *ResolvedRecoil : DefaultRecoilData;
+
+	const float MinVert = FMath::Min(RecoilData.VerticalRecoilMin, RecoilData.VerticalRecoilMax);
+	const float MaxVert = FMath::Max(RecoilData.VerticalRecoilMin, RecoilData.VerticalRecoilMax);
+	const float MinHoriz = FMath::Min(RecoilData.HorizontalRecoilMin, RecoilData.HorizontalRecoilMax);
+	const float MaxHoriz = FMath::Max(RecoilData.HorizontalRecoilMin, RecoilData.HorizontalRecoilMax);
+
+	const float VerticalKick = FMath::FRandRange(MinVert, MaxVert);
+	const float HorizontalKick = FMath::FRandRange(MinHoriz, MaxHoriz);
+	const FVector2D RecoilImpulse(HorizontalKick, VerticalKick);
+
+	PendingRecoilKick += RecoilImpulse;
+	RecoverableRecoilOffset += RecoilImpulse * FMath::Clamp(RecoilData.RecoveryRatio, 0.0f, 1.0f);
+
+	CurrentWeaponRecoilKickback = FMath::Min(5.0f, CurrentWeaponRecoilKickback + RecoilData.WeaponKickbackDistance);
+	CurrentWeaponRecoilPitch = FMath::Min(6.0f, CurrentWeaponRecoilPitch + RecoilData.WeaponKickPitch);
+	CurrentWeaponRecoilRoll = FMath::Clamp(CurrentWeaponRecoilRoll + (HorizontalKick * 1.25f), -4.0f, 4.0f);
+
+	ActiveRecoilRecoveryDelay = FMath::Max(0.02f, RecoilData.RecoveryDelay);
+	ActiveRecoilKickInterpSpeed = FMath::Max(1.0f, RecoilData.KickInterpSpeed);
+	ActiveRecoilRecoveryInterpSpeed = FMath::Max(1.0f, RecoilData.RecoveryInterpSpeed);
+	TimeSinceLastRecoilShot = 0.0f;
+}
+
+void AMyPlayerCharacter::UpdateWeaponRecoil(float InDeltaSeconds)
+{
+	if (InDeltaSeconds <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	TimeSinceLastRecoilShot += InDeltaSeconds;
+
+	if (PendingRecoilKick.IsNearlyZero(0.001f) == false)
+	{
+		const FVector2D RemainingKick = FMath::Vector2DInterpTo(
+			PendingRecoilKick,
+			FVector2D::ZeroVector,
+			InDeltaSeconds,
+			ActiveRecoilKickInterpSpeed);
+		const FVector2D StepKick = PendingRecoilKick - RemainingKick;
+		PendingRecoilKick = RemainingKick;
+
+		ApplyRecoilControlRotationDelta(StepKick.Y, StepKick.X);
+	}
+	else
+	{
+		PendingRecoilKick = FVector2D::ZeroVector;
+
+		if (TimeSinceLastRecoilShot >= ActiveRecoilRecoveryDelay &&
+			RecoverableRecoilOffset.IsNearlyZero(0.001f) == false)
+		{
+			const FVector2D RemainingRecover = FMath::Vector2DInterpTo(
+				RecoverableRecoilOffset,
+				FVector2D::ZeroVector,
+				InDeltaSeconds,
+				ActiveRecoilRecoveryInterpSpeed);
+			const FVector2D StepRecover = RecoverableRecoilOffset - RemainingRecover;
+			RecoverableRecoilOffset = RemainingRecover;
+
+			ApplyRecoilControlRotationDelta(-StepRecover.Y, -StepRecover.X);
+		}
+		else if (RecoverableRecoilOffset.IsNearlyZero(0.001f))
+		{
+			RecoverableRecoilOffset = FVector2D::ZeroVector;
+		}
+	}
+
+	CurrentWeaponRecoilKickback = FMath::FInterpTo(CurrentWeaponRecoilKickback, 0.0f, InDeltaSeconds, 16.0f);
+	CurrentWeaponRecoilPitch = FMath::FInterpTo(CurrentWeaponRecoilPitch, 0.0f, InDeltaSeconds, 16.0f);
+	CurrentWeaponRecoilRoll = FMath::FInterpTo(CurrentWeaponRecoilRoll, 0.0f, InDeltaSeconds, 16.0f);
+}
+
+void AMyPlayerCharacter::ApplyRecoilControlRotationDelta(float InPitchDelta, float InYawDelta)
+{
+	if (FMath::IsNearlyZero(InPitchDelta, KINDA_SMALL_NUMBER) &&
+		FMath::IsNearlyZero(InYawDelta, KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	APlayerController* PlayerController = GetController<APlayerController>();
+	if (PlayerController == nullptr)
+	{
+		return;
+	}
+
+	const FRotator OldRotation = PlayerController->GetControlRotation();
+	FRotator NewRotation = OldRotation;
+	NewRotation.Pitch = FRotator::NormalizeAxis(NewRotation.Pitch + InPitchDelta);
+	NewRotation.Yaw = FRotator::NormalizeAxis(NewRotation.Yaw + InYawDelta);
+
+	if (const APlayerCameraManager* CameraManager = PlayerController->PlayerCameraManager)
+	{
+		NewRotation.Pitch = FMath::ClampAngle(NewRotation.Pitch, CameraManager->ViewPitchMin, CameraManager->ViewPitchMax);
+	}
+	else
+	{
+		NewRotation.Pitch = FMath::ClampAngle(NewRotation.Pitch, -89.0f, 89.0f);
+	}
+
+	PlayerController->SetControlRotation(NewRotation);
+
+	if (bHasPreviousSwayControlRotation)
+	{
+		const FRotator AppliedDelta = (NewRotation - OldRotation).GetNormalized();
+		PreviousSwayControlRotation.Pitch = FRotator::NormalizeAxis(PreviousSwayControlRotation.Pitch + AppliedDelta.Pitch);
+		PreviousSwayControlRotation.Yaw = FRotator::NormalizeAxis(PreviousSwayControlRotation.Yaw + AppliedDelta.Yaw);
+	}
+}
+
+void AMyPlayerCharacter::ResetWeaponRecoilState()
+{
+	PendingRecoilKick = FVector2D::ZeroVector;
+	RecoverableRecoilOffset = FVector2D::ZeroVector;
+	CurrentWeaponRecoilKickback = 0.0f;
+	CurrentWeaponRecoilPitch = 0.0f;
+	CurrentWeaponRecoilRoll = 0.0f;
+	TimeSinceLastRecoilShot = 99.0f;
 }
 
 void AMyPlayerCharacter::StartOrQueueUnarmedAttack()

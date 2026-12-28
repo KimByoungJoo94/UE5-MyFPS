@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 
 #include "Character/MyCharacter.h"
+#include "Character/MyPlayerCharacter.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyEquipmentComponent.h"
 #include "Weapon/MyWeapon.h"
@@ -179,6 +180,11 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 
 	if (CurrentActorInfo->IsLocallyControlled())
 	{
+		if (AMyPlayerCharacter* PlayerCharacter = Cast<AMyPlayerCharacter>(CurrentActorInfo->AvatarActor.Get()))
+		{
+			PlayerCharacter->ApplyWeaponFireRecoil(Weapon);
+		}
+
 		if (const AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(CurrentActorInfo->AvatarActor.Get()))
 		{
 			if (USkeletalMeshComponent* FirstPersonMesh = AvatarCharacter->GetFirstPersonMesh())

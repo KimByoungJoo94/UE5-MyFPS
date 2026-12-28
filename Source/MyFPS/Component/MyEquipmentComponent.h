@@ -75,7 +75,11 @@ private:
 	void SyncEquippedWeaponAmmoToInventory();
 	void SyncEquippedWeaponFireModeToInventory();
 
-	AMyWeapon* SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo, EMyWeaponFireMode InInitialFireMode);
+	AMyWeapon* SpawnAndAttachWeapon(
+		TSubclassOf<AMyWeapon> InWeaponClass,
+		FName InItemRowName,
+		int32 InInitialAmmo,
+		EMyWeaponFireMode InInitialFireMode);
 	void UnequipCurrentWeapon();
 	void GrantWeaponAbilities(AMyWeapon* InWeapon);
 	void ClearGrantedWeaponAbilities();

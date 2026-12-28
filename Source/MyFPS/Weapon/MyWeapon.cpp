@@ -1,5 +1,6 @@
 #include "Weapon/MyWeapon.h"
 
+#include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/MeshComponent.h"
@@ -22,6 +23,8 @@
 #include "Character/MyCharacter.h"
 #include "Common/MyGameplayTags.h"
 #include "Data/DataAsset/MyWeaponAnimDataAsset.h"
+#include "Data/DataTable/MyItemTableRowData.h"
+#include "Data/DataTable/MyWeaponRecoilTableRowData.h"
 #include "Effect/MyDamageGameplayEffect.h"
 #include "Subsystem/MyGameDataSubsystem.h"
 
@@ -130,8 +133,113 @@ void AMyWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
+	DOREPLIFETIME(AMyWeapon, ItemRowName);
+	DOREPLIFETIME(AMyWeapon, OverrideRecoilRowName);
 	DOREPLIFETIME(AMyWeapon, CurrentAmmo);
 	DOREPLIFETIME(AMyWeapon, CurrentFireMode);
+}
+
+void AMyWeapon::InitializeItemRowName(FName InItemRowName)
+{
+	if (HasAuthority())
+	{
+		ItemRowName = InItemRowName;
+	}
+}
+
+void AMyWeapon::SetOverrideRecoilRowName(FName InRecoilRowName)
+{
+	if (HasAuthority())
+	{
+		OverrideRecoilRowName = InRecoilRowName;
+	}
+}
+
+FName AMyWeapon::ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbilitySystemComponent) const
+{
+	if (OverrideRecoilRowName.IsNone() == false)
+	{
+		return OverrideRecoilRowName;
+	}
+
+	const FMyItemTableRowData* ItemRowData = ItemRowName.IsNone() == false
+		? UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName)
+		: nullptr;
+	if (ItemRowData == nullptr)
+	{
+		if (const UDataTable* ItemDataTable = UMyGameDataSubsystem::FindDataTable<FMyItemTableRowData>(this))
+		{
+			const UClass* CurrentWeaponClass = GetClass();
+			for (const TPair<FName, uint8*>& RowPair : ItemDataTable->GetRowMap())
+			{
+				const FMyItemTableRowData* CandidateRow = reinterpret_cast<const FMyItemTableRowData*>(RowPair.Value);
+				if (CandidateRow &&
+					CandidateRow->ItemType == EMyItemType::Weapon &&
+					CandidateRow->WeaponData.WeaponClass == CurrentWeaponClass)
+				{
+					ItemRowData = CandidateRow;
+					break;
+				}
+			}
+		}
+	}
+
+	if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon)
+	{
+		return NAME_None;
+	}
+
+	const FMyWeaponItemData& WeaponData = ItemRowData->WeaponData;
+	if (InAbilitySystemComponent != nullptr && WeaponData.StateRecoilRowMap.IsEmpty() == false)
+	{
+		static const FGameplayTag PriorityStateTagArray[] =
+		{
+			MyGameplayTags::State_Weapon_BreathExhausted,
+			MyGameplayTags::State_Weapon_HoldingBreath,
+			MyGameplayTags::State_Weapon_Aiming,
+			MyGameplayTags::State_Movement_Crouching,
+			MyGameplayTags::State_Movement_Sliding,
+			MyGameplayTags::State_Movement_Sprinting
+		};
+
+		for (const FGameplayTag& StateTag : PriorityStateTagArray)
+		{
+			if (InAbilitySystemComponent->HasMatchingGameplayTag(StateTag))
+			{
+				if (const FName* FoundRowName = WeaponData.StateRecoilRowMap.Find(StateTag))
+				{
+					if (FoundRowName->IsNone() == false)
+					{
+						return *FoundRowName;
+					}
+				}
+			}
+		}
+
+		for (const TPair<FGameplayTag, FName>& StatePair : WeaponData.StateRecoilRowMap)
+		{
+			if (StatePair.Key.IsValid() &&
+				StatePair.Value.IsNone() == false &&
+				InAbilitySystemComponent->HasMatchingGameplayTag(StatePair.Key))
+			{
+				return StatePair.Value;
+			}
+		}
+	}
+
+	return WeaponData.DefaultRecoilRowName;
+}
+
+const FMyWeaponRecoilTableRowData* AMyWeapon::ResolveWeaponRecoilData(
+	const UAbilitySystemComponent* InAbilitySystemComponent) const
+{
+	const FName ResolvedRowName = ResolveWeaponRecoilRowName(InAbilitySystemComponent);
+	if (ResolvedRowName.IsNone())
+	{
+		return nullptr;
+	}
+
+	return UMyGameDataSubsystem::FindDataRow<FMyWeaponRecoilTableRowData>(this, ResolvedRowName);
 }
 
 bool AMyWeapon::AttachMeshesToCharacter(ACharacter* InCharacter)

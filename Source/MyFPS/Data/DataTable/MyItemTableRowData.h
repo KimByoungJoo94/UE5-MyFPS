@@ -25,6 +25,12 @@ struct MYFPS_API FMyWeaponItemData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TSubclassOf<AMyWeapon> WeaponClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Recoil")
+	FName DefaultRecoilRowName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Recoil", meta = (Categories = "State"))
+	TMap<FGameplayTag, FName> StateRecoilRowMap;
 };
 
 USTRUCT(BlueprintType)

@@ -39,6 +39,7 @@ public:
 	float GetRemainingHoldBreathDuration() const { return CurrentBreathRemaining; }
 	float GetHoldBreathRatio() const;
 	void NotifyHoldBreathDepleted();
+	void ApplyWeaponFireRecoil(const AMyWeapon* InWeapon);
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
@@ -86,6 +87,9 @@ private:
 	void StopHoldBreath();
 	void UpdateHoldBreathState(float InDeltaSeconds);
 	void SetBreathExhaustedTagActive(bool bInActive);
+	void UpdateWeaponRecoil(float InDeltaSeconds);
+	void ApplyRecoilControlRotationDelta(float InPitchDelta, float InYawDelta);
+	void ResetWeaponRecoilState();
 	void ToggleCrouchInput();
 	void StartPrimaryAttackInput();
 	void TriggeredPrimaryAttackInput();
@@ -313,6 +317,16 @@ private:
 	FRotator PreviousSwayControlRotation = FRotator::ZeroRotator;
 	bool bHasPreviousSwayControlRotation = false;
 	uint64 LastViewSwayUpdateFrame = 0;
+
+	FVector2D PendingRecoilKick = FVector2D::ZeroVector;
+	FVector2D RecoverableRecoilOffset = FVector2D::ZeroVector;
+	float CurrentWeaponRecoilKickback = 0.0f;
+	float CurrentWeaponRecoilPitch = 0.0f;
+	float CurrentWeaponRecoilRoll = 0.0f;
+	float TimeSinceLastRecoilShot = 99.0f;
+	float ActiveRecoilRecoveryDelay = 0.14f;
+	float ActiveRecoilKickInterpSpeed = 28.0f;
+	float ActiveRecoilRecoveryInterpSpeed = 10.0f;
 
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;

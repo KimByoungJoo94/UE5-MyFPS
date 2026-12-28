@@ -6,6 +6,7 @@
 #include "MyWeapon.generated.h"
 
 class ACharacter;
+class UAbilitySystemComponent;
 class UAnimInstance;
 class UAnimMontage;
 class UGameplayAbility;
@@ -14,6 +15,7 @@ class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
 struct FMyWeaponAnimSet;
+struct FMyWeaponRecoilTableRowData;
 
 UENUM(BlueprintType)
 enum class EMyWeaponFireMode : uint8
@@ -41,6 +43,12 @@ public:
 	USkeletalMeshComponent* GetWeaponMeshComponent() const { return ThirdPersonMeshComponent; }
 
 	const FGameplayTag& GetWeaponTypeTag() const { return WeaponTypeTag; }
+	FName GetItemRowName() const { return ItemRowName; }
+	void InitializeItemRowName(FName InItemRowName);
+	FName GetOverrideRecoilRowName() const { return OverrideRecoilRowName; }
+	void SetOverrideRecoilRowName(FName InRecoilRowName);
+	FName ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbilitySystemComponent) const;
+	const FMyWeaponRecoilTableRowData* ResolveWeaponRecoilData(const UAbilitySystemComponent* InAbilitySystemComponent) const;
 	const FText& GetWeaponDisplayName() const { return WeaponDisplayName; }
 	FName GetFirstPersonEquipSocketName() const { return FirstPersonEquipSocketName; }
 	FName GetEquipSocketName() const { return EquipSocketName; }
@@ -130,6 +138,12 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (Categories = "Weapon.Type", AllowPrivateAccess = "true"))
 	FGameplayTag WeaponTypeTag;
+
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Weapon")
+	FName ItemRowName = NAME_None;
+
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Weapon|Combat")
+	FName OverrideRecoilRowName = NAME_None;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FText WeaponDisplayName;
