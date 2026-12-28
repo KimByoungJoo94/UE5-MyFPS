@@ -1,12 +1,14 @@
 #pragma once
 
 #include "Engine/DataTable.h"
+#include "GameplayTagContainer.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/SoftObjectPtr.h"
 #include "MyItemTableRowData.generated.h"
 
 class AMyWeapon;
 class UGameplayEffect;
+class UMaterialInterface;
 class UStaticMesh;
 class UTexture2D;
 
@@ -39,6 +41,9 @@ struct MYFPS_API FMyItemTableRowData : public FTableRowBase
 	TSoftObjectPtr<UStaticMesh> FieldMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Field")
+	TSoftObjectPtr<UMaterialInterface> FieldMeshMaterial;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Field")
 	FVector FieldMeshScale = FVector::OneVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
@@ -47,6 +52,10 @@ struct MYFPS_API FMyItemTableRowData : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Weapon",
 		meta = (EditCondition = "ItemType == EMyItemType::Weapon", EditConditionHides))
 	TSubclassOf<AMyWeapon> WeaponClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Ammo",
+		meta = (Categories = "Weapon.Type", EditCondition = "ItemType == EMyItemType::Ammo", EditConditionHides))
+	FGameplayTag AmmoWeaponTypeTag;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Consumable",
 		meta = (EditCondition = "ItemType == EMyItemType::Consumable", EditConditionHides))

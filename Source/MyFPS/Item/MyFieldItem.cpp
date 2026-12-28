@@ -3,7 +3,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Materials/MaterialInterface.h"
 
 #include "Component/MyInventoryComponent.h"
 #include "Data/DataTable/MyItemTableRowData.h"
@@ -24,18 +24,18 @@ AMyFieldItem::AMyFieldItem()
 	InteractionBoxComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
 	InteractionBoxComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 	InteractionBoxComponent->SetGenerateOverlapEvents(true);
-
-	static const ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultPistolMeshAsset(
-		TEXT("/Game/Weapons/Pistol/Meshes/SM_Pistol.SM_Pistol"));
-	if (DefaultPistolMeshAsset.Succeeded() && ItemMeshComponent)
-	{
-		ItemMeshComponent->SetStaticMesh(DefaultPistolMeshAsset.Object);
-	}
 }
 
 void AMyFieldItem::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+
+	RefreshItemVisual();
+}
+
+void AMyFieldItem::BeginPlay()
+{
+	Super::BeginPlay();
 
 	RefreshItemVisual();
 }
@@ -104,14 +104,17 @@ void AMyFieldItem::DoInteraction(AActor* InInteractor)
 
 void AMyFieldItem::RefreshItemVisual()
 {
-	if (ItemMeshComponent == nullptr || ItemRowName.IsNone())
+	if (ItemMeshComponent == nullptr)
 	{
 		return;
 	}
 
-	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName);
+	const FMyItemTableRowData* ItemRowData = ItemRowName.IsNone()
+		? nullptr
+		: UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName);
 	if (ItemRowData == nullptr)
 	{
+		ItemMeshComponent->EmptyOverrideMaterials();
 		return;
 	}
 
@@ -120,6 +123,15 @@ void AMyFieldItem::RefreshItemVisual()
 		if (UStaticMesh* LoadedMesh = ItemRowData->FieldMesh.LoadSynchronous())
 		{
 			ItemMeshComponent->SetStaticMesh(LoadedMesh);
+		}
+	}
+
+	ItemMeshComponent->EmptyOverrideMaterials();
+	if (ItemRowData->FieldMeshMaterial.IsNull() == false)
+	{
+		if (UMaterialInterface* LoadedMaterial = ItemRowData->FieldMeshMaterial.LoadSynchronous())
+		{
+			ItemMeshComponent->SetMaterial(0, LoadedMaterial);
 		}
 	}
 

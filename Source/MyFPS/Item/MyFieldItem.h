@@ -24,6 +24,9 @@ public:
 	virtual bool CanInteract(const AActor* InInteractor) const;
 	virtual void DoInteraction(AActor* InInteractor) override;
 
+protected:
+	virtual void BeginPlay() override;
+
 private:
 	void RefreshItemVisual();
 
@@ -32,7 +35,7 @@ protected:
 	TObjectPtr<UBoxComponent> InteractionBoxComponent;
 
 	UPROPERTY(EditAnywhere, Category = "Item")
-	FName ItemRowName = FName(TEXT("Pistol"));
+	FName ItemRowName = NAME_None;
 
 	UPROPERTY(EditAnywhere, Category = "Item", meta = (ClampMin = "1"))
 	int32 ItemCount = 1;

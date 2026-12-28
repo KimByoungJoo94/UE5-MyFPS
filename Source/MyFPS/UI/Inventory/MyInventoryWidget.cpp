@@ -422,6 +422,12 @@ void UMyInventoryWidget::RefreshSelectedItemDetails()
 				SelectedItemTypeText->SetText(FText::FromString(FString::Printf(TEXT("Weapon  |  %s"), *SlotStatus)));
 			}
 		}
+		else if (RowData->ItemType == EMyItemType::Ammo)
+		{
+			const int32 MaxStack = FMath::Max(1, RowData->MaxStackCount);
+			SelectedItemTypeText->SetText(FText::FromString(
+				FString::Printf(TEXT("Ammo  |  Quantity: x%d / %d"), SelectedItem->StackCount, MaxStack)));
+		}
 		else
 		{
 			SelectedItemTypeText->SetText(FText::FromString(FString::Printf(TEXT("Quantity: x%d"), SelectedItem->StackCount)));
