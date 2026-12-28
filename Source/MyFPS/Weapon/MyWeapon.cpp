@@ -18,6 +18,7 @@
 #include "UObject/ConstructorHelpers.h"
 
 #include "Ability/MyFireAbility.h"
+#include "Ability/MyReloadAbility.h"
 #include "Character/MyCharacter.h"
 #include "Common/MyGameplayTags.h"
 #include "Data/DataAsset/MyWeaponAnimDataAsset.h"
@@ -69,6 +70,7 @@ AMyWeapon::AMyWeapon()
 	WeaponTypeTag = MyGameplayTags::Weapon_Type_Pistol;
 	WeaponDisplayName = LOCTEXT("DefaultWeaponName", "Pistol");
 	FireAbilityClass = UMyFireAbility::StaticClass();
+	ReloadAbilityClass = UMyReloadAbility::StaticClass();
 	DamageGameplayEffectClass = UMyDamageGameplayEffect::StaticClass();
 	CurrentAmmo = MaxMagazineAmmo;
 }
@@ -314,10 +316,53 @@ UAnimMontage* AMyWeapon::GetCharacterFireMontage() const
 	return AnimSet ? AnimSet->ThirdPersonFireMontage.Get() : nullptr;
 }
 
+UAnimMontage* AMyWeapon::GetFirstPersonReloadMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	if (AnimSet == nullptr)
+	{
+		return nullptr;
+	}
+
+	return AnimSet->FirstPersonReloadMontage ? AnimSet->FirstPersonReloadMontage.Get() : AnimSet->ThirdPersonReloadMontage.Get();
+}
+
+UAnimMontage* AMyWeapon::GetCharacterReloadMontage() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	return AnimSet ? AnimSet->ThirdPersonReloadMontage.Get() : nullptr;
+}
+
 float AMyWeapon::GetEquipDuration() const
 {
 	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
 	return AnimSet ? FMath::Max(0.05f, AnimSet->EquipDuration) : 0.35f;
+}
+
+float AMyWeapon::GetReloadDuration() const
+{
+	const FMyWeaponAnimSet* AnimSet = ResolveWeaponAnimSet();
+	if (AnimSet == nullptr)
+	{
+		return 0.0f;
+	}
+
+	if (AnimSet->ReloadDuration > 0.0f)
+	{
+		return AnimSet->ReloadDuration;
+	}
+
+	if (AnimSet->FirstPersonReloadMontage)
+	{
+		return FMath::Max(0.0f, AnimSet->FirstPersonReloadMontage->GetPlayLength());
+	}
+
+	if (AnimSet->ThirdPersonReloadMontage)
+	{
+		return FMath::Max(0.0f, AnimSet->ThirdPersonReloadMontage->GetPlayLength());
+	}
+
+	return 0.0f;
 }
 
 bool AMyWeapon::ConsumeAmmo(int32 InAmount)
@@ -330,6 +375,25 @@ bool AMyWeapon::ConsumeAmmo(int32 InAmount)
 	CurrentAmmo = FMath::Max(0, CurrentAmmo - InAmount);
 	OnRep_CurrentAmmo();
 	return true;
+}
+
+int32 AMyWeapon::AddAmmo(int32 InAmount)
+{
+	if (HasAuthority() == false || InAmount <= 0)
+	{
+		return 0;
+	}
+
+	const int32 ClampedMaxAmmo = FMath::Max(1, MaxMagazineAmmo);
+	const int32 PreviousAmmo = CurrentAmmo;
+	CurrentAmmo = FMath::Clamp(CurrentAmmo + InAmount, 0, ClampedMaxAmmo);
+	const int32 AddedAmmo = CurrentAmmo - PreviousAmmo;
+	if (AddedAmmo > 0)
+	{
+		OnRep_CurrentAmmo();
+	}
+
+	return AddedAmmo;
 }
 
 void AMyWeapon::InitializeAmmo(int32 InAmmo)

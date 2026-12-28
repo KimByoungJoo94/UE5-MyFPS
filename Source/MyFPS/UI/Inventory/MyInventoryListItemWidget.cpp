@@ -130,7 +130,7 @@ void UMyInventoryListItemWidget::RefreshEntryVisual()
 	{
 		if (RowData && RowData->ItemType == EMyItemType::Weapon)
 		{
-			const AMyWeapon* WeaponDefaults = RowData->WeaponClass ? RowData->WeaponClass.GetDefaultObject() : nullptr;
+			const AMyWeapon* WeaponDefaults = RowData->WeaponData.WeaponClass ? RowData->WeaponData.WeaponClass.GetDefaultObject() : nullptr;
 			const int32 MaxAmmo = WeaponDefaults ? WeaponDefaults->GetMaxMagazineAmmo() : 0;
 			const FString AmmoString = (MaxAmmo > 0)
 				? FString::Printf(TEXT("%d / %d"), CachedItem.SavedAmmo, MaxAmmo)

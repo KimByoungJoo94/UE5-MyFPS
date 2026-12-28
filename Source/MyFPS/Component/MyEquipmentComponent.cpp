@@ -31,7 +31,7 @@ void UMyEquipmentComponent::BeginPlay()
 		{
 			BoundInventoryComponent = InventoryComponent;
 			InventoryWeaponAddedHandle = InventoryComponent->OnWeaponItemAdded.AddUObject(
-				this, &ThisClass::HandleInventoryWeaponAdded);
+				this, &ThisClass::OnInventoryWeaponAdded);
 		}
 	}
 }
@@ -90,7 +90,7 @@ bool UMyEquipmentComponent::AssignItemToSlot(int32 InSlotIndex, int32 InItemInst
 	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
 	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(InItemInstanceId) : nullptr;
 	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(InItemInstanceId) : nullptr;
-	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponClass == nullptr)
+	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponData.WeaponClass == nullptr)
 	{
 		return false;
 	}
@@ -254,7 +254,7 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
 	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(TargetItemInstanceId) : nullptr;
 	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(TargetItemInstanceId) : nullptr;
-	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponClass == nullptr)
+	if (InventoryItem == nullptr || ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon || ItemRowData->WeaponData.WeaponClass == nullptr)
 	{
 		return false;
 	}
@@ -264,7 +264,7 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 		return true;
 	}
 
-	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponClass, InventoryItem->SavedAmmo);
+	AMyWeapon* NewWeapon = SpawnAndAttachWeapon(ItemRowData->WeaponData.WeaponClass, InventoryItem->SavedAmmo);
 	if (IsValid(NewWeapon) == false)
 	{
 		return false;
@@ -275,7 +275,7 @@ bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 	EquippedWeapon = NewWeapon;
 	EquippedItemInstanceId = TargetItemInstanceId;
 	ServerWeaponAmmoChangedHandle = NewWeapon->OnAmmoChanged.AddUObject(
-		this, &ThisClass::HandleEquippedWeaponAmmoChanged);
+		this, &ThisClass::OnServerWeaponAmmoChanged);
 	GrantWeaponAbilities(NewWeapon);
 
 	ActiveSlotIndex = InSlotIndex;
@@ -353,7 +353,7 @@ void UMyEquipmentComponent::OnRep_ActiveSlotIndex()
 	OnWeaponSlotsChanged.Broadcast();
 }
 
-void UMyEquipmentComponent::HandleInventoryWeaponAdded(int32 InItemInstanceId)
+void UMyEquipmentComponent::OnInventoryWeaponAdded(int32 InItemInstanceId)
 {
 	const int32 EmptySlotIndex = FindFirstEmptySlot();
 	if (EmptySlotIndex == INDEX_NONE)
@@ -367,7 +367,7 @@ void UMyEquipmentComponent::HandleInventoryWeaponAdded(int32 InItemInstanceId)
 	}
 }
 
-void UMyEquipmentComponent::HandleEquippedWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
+void UMyEquipmentComponent::OnServerWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
 {
 	SyncEquippedWeaponAmmoToInventory();
 }
@@ -482,6 +482,12 @@ void UMyEquipmentComponent::GrantWeaponAbilities(AMyWeapon* InWeapon)
 	{
 		FGameplayAbilitySpec FireAbilitySpec(FireAbilityClass, 1, INDEX_NONE, InWeapon);
 		GrantedWeaponAbilityHandles.Add(AbilitySystemComponent->GiveAbility(FireAbilitySpec));
+	}
+
+	if (const TSubclassOf<UGameplayAbility> ReloadAbilityClass = InWeapon->GetReloadAbilityClass())
+	{
+		FGameplayAbilitySpec ReloadAbilitySpec(ReloadAbilityClass, 1, INDEX_NONE, InWeapon);
+		GrantedWeaponAbilityHandles.Add(AbilitySystemComponent->GiveAbility(ReloadAbilitySpec));
 	}
 }
 

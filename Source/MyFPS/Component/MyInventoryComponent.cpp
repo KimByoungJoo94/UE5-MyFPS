@@ -1,6 +1,7 @@
 #include "Component/MyInventoryComponent.h"
 
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 #include "Net/UnrealNetwork.h"
 
 #include "Data/DataTable/MyItemTableRowData.h"
@@ -44,6 +45,31 @@ const FMyItemTableRowData* UMyInventoryComponent::FindItemRowData(int32 InInstan
 	return UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, FoundItem->ItemRowName);
 }
 
+int32 UMyInventoryComponent::GetAmmoCountByWeaponType(const FGameplayTag& InWeaponTypeTag) const
+{
+	if (InWeaponTypeTag.IsValid() == false)
+	{
+		return 0;
+	}
+
+	int32 TotalAmmoCount = 0;
+	for (const FMyInventoryItem& Entry : Items)
+	{
+		if (Entry.IsValid() == false)
+		{
+			continue;
+		}
+
+		const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, Entry.ItemRowName);
+		if (ItemRowData && ItemRowData->ItemType == EMyItemType::Ammo && ItemRowData->AmmoData.WeaponTypeTag == InWeaponTypeTag)
+		{
+			TotalAmmoCount += Entry.StackCount;
+		}
+	}
+
+	return TotalAmmoCount;
+}
+
 FMyInventoryItem* UMyInventoryComponent::FindMutableItemById(int32 InInstanceId)
 {
 	if (InInstanceId == INDEX_NONE)
@@ -75,7 +101,9 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 
 	if (ItemRowData->ItemType == EMyItemType::Weapon)
 	{
-		const AMyWeapon* WeaponDefaults = ItemRowData->WeaponClass ? ItemRowData->WeaponClass.GetDefaultObject() : nullptr;
+		const AMyWeapon* WeaponDefaults = ItemRowData->WeaponData.WeaponClass
+			? ItemRowData->WeaponData.WeaponClass.GetDefaultObject()
+			: nullptr;
 		if (WeaponDefaults == nullptr)
 		{
 			UE_LOG(LogMyFPS, Warning, TEXT("UMyInventoryComponent::AddItem failed: Weapon row '%s' has no valid WeaponClass."),
@@ -188,6 +216,52 @@ bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
 
 	OnRep_Items();
 	return true;
+}
+
+int32 UMyInventoryComponent::ConsumeAmmoByWeaponType(const FGameplayTag& InWeaponTypeTag, int32 InMaxAmountToConsume)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false ||
+		InWeaponTypeTag.IsValid() == false || InMaxAmountToConsume <= 0)
+	{
+		return 0;
+	}
+
+	int32 RemainingToConsume = InMaxAmountToConsume;
+	int32 TotalConsumed = 0;
+
+	for (int32 ItemIndex = Items.Num() - 1; ItemIndex >= 0 && RemainingToConsume > 0; --ItemIndex)
+	{
+		FMyInventoryItem& Entry = Items[ItemIndex];
+		if (Entry.IsValid() == false)
+		{
+			continue;
+		}
+
+		const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, Entry.ItemRowName);
+		if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Ammo ||
+			ItemRowData->AmmoData.WeaponTypeTag != InWeaponTypeTag)
+		{
+			continue;
+		}
+
+		const int32 ConsumeAmount = FMath::Min(Entry.StackCount, RemainingToConsume);
+		Entry.StackCount -= ConsumeAmount;
+		RemainingToConsume -= ConsumeAmount;
+		TotalConsumed += ConsumeAmount;
+
+		if (Entry.StackCount <= 0)
+		{
+			Items.RemoveAt(ItemIndex);
+		}
+	}
+
+	if (TotalConsumed > 0)
+	{
+		OnRep_Items();
+	}
+
+	return TotalConsumed;
 }
 
 bool UMyInventoryComponent::UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSavedAmmo)

@@ -62,8 +62,8 @@ private:
 	UFUNCTION()
 	void OnRep_ActiveSlotIndex();
 
-	void HandleInventoryWeaponAdded(int32 InItemInstanceId);
-	void HandleEquippedWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
+	void OnInventoryWeaponAdded(int32 InItemInstanceId);
+	void OnServerWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
 	void SyncEquippedWeaponAmmoToInventory();
 
 	AMyWeapon* SpawnAndAttachWeapon(TSubclassOf<AMyWeapon> InWeaponClass, int32 InInitialAmmo);

@@ -37,17 +37,17 @@ void AMyTitlePlayerController::BeginPlay()
 	UButton* StoryButton = Cast<UButton>(TitleWidget->GetWidgetFromName(TEXT("StoryButton")));
 	if (StoryButton)
 	{
-		StoryButton->OnClicked.AddDynamic(this, &ThisClass::OnStoryClicked);
+		StoryButton->OnClicked.AddDynamic(this, &ThisClass::OnStoryButtonClicked);
 	}
 
 	if (UButton* MultiplayerButton = Cast<UButton>(TitleWidget->GetWidgetFromName(TEXT("MultiplayerButton"))))
 	{
-		MultiplayerButton->OnClicked.AddDynamic(this, &ThisClass::OnMultiplayerClicked);
+		MultiplayerButton->OnClicked.AddDynamic(this, &ThisClass::OnMultiplayerButtonClicked);
 	}
 
 	if (UButton* QuitButton = Cast<UButton>(TitleWidget->GetWidgetFromName(TEXT("QuitButton"))))
 	{
-		QuitButton->OnClicked.AddDynamic(this, &ThisClass::OnQuitClicked);
+		QuitButton->OnClicked.AddDynamic(this, &ThisClass::OnQuitButtonClicked);
 	}
 
 	TitleWidget->AddToViewport();
@@ -57,17 +57,17 @@ void AMyTitlePlayerController::BeginPlay()
 	SetShowMouseCursor(true);
 }
 
-void AMyTitlePlayerController::OnStoryClicked()
+void AMyTitlePlayerController::OnStoryButtonClicked()
 {
 	OpenTitleDestination(StoryLevel, LOCTEXT("StoryPending", "Story level pending."));
 }
 
-void AMyTitlePlayerController::OnMultiplayerClicked()
+void AMyTitlePlayerController::OnMultiplayerButtonClicked()
 {
 	OpenTitleDestination(MultiplayerLevel, LOCTEXT("MultiplayerPending", "Multiplayer level pending."));
 }
 
-void AMyTitlePlayerController::OnQuitClicked()
+void AMyTitlePlayerController::OnQuitButtonClicked()
 {
 	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 }

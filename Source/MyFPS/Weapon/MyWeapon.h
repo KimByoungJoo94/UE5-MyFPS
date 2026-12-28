@@ -53,13 +53,16 @@ public:
 
 	int32 GetCurrentAmmo() const { return CurrentAmmo; }
 	int32 GetMaxMagazineAmmo() const { return MaxMagazineAmmo; }
+	int32 GetMissingAmmoCount() const { return FMath::Max(0, MaxMagazineAmmo - CurrentAmmo); }
 	bool HasAmmo() const { return CurrentAmmo > 0; }
+	bool NeedsReload() const { return CurrentAmmo < MaxMagazineAmmo; }
 
 	float GetBaseDamage() const { return BaseDamage; }
 	float GetMaxRange() const { return MaxRange; }
 	float GetFireInterval() const { return FireInterval; }
 
 	TSubclassOf<UGameplayAbility> GetFireAbilityClass() const { return FireAbilityClass; }
+	TSubclassOf<UGameplayAbility> GetReloadAbilityClass() const { return ReloadAbilityClass; }
 	TSubclassOf<UGameplayEffect> GetDamageGameplayEffectClass() const { return DamageGameplayEffectClass; }
 
 	const FMyWeaponAnimSet* ResolveWeaponAnimSet() const;
@@ -69,9 +72,13 @@ public:
 	UAnimMontage* GetThirdPersonEquipMontage() const;
 	UAnimMontage* GetFirstPersonFireMontage() const;
 	UAnimMontage* GetCharacterFireMontage() const;
+	UAnimMontage* GetFirstPersonReloadMontage() const;
+	UAnimMontage* GetCharacterReloadMontage() const;
 	float GetEquipDuration() const;
+	float GetReloadDuration() const;
 
 	bool ConsumeAmmo(int32 InAmount = 1);
+	int32 AddAmmo(int32 InAmount);
 	void InitializeAmmo(int32 InAmmo);
 	void RefillMagazine();
 
@@ -151,6 +158,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ability")
 	TSubclassOf<UGameplayAbility> FireAbilityClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ability")
+	TSubclassOf<UGameplayAbility> ReloadAbilityClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Effect")
 	TSubclassOf<UGameplayEffect> DamageGameplayEffectClass;

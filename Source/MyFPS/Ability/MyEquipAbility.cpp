@@ -17,6 +17,7 @@ UMyEquipAbility::UMyEquipAbility()
 	bRetriggerInstancedAbility = true;
 
 	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_Fire);
+	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_Reload);
 
 	FAbilityTriggerData& TriggerData = AbilityTriggers.AddDefaulted_GetRef();
 	TriggerData.TriggerTag = MyGameplayTags::Event_Equipment_Equip;

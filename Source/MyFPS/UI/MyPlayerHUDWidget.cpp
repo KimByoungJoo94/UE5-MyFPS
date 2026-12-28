@@ -16,15 +16,15 @@ void UMyPlayerHUDWidget::UpdateHealth(float InCurrentHealth, float InMaxHealth)
 	BP_OnHealthChanged(CachedCurrentHealth, CachedMaxHealth, HealthPercent);
 }
 
-void UMyPlayerHUDWidget::UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InMaxAmmo)
+void UMyPlayerHUDWidget::UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo)
 {
 	bCachedHasWeapon = bInHasWeapon;
-	CachedMaxAmmo = FMath::Max(0, InMaxAmmo);
-	CachedCurrentAmmo = FMath::Clamp(InCurrentAmmo, 0, CachedMaxAmmo);
+	CachedCurrentAmmo = FMath::Max(0, InCurrentAmmo);
+	CachedReserveAmmo = FMath::Max(0, InReserveAmmo);
 
 	RefreshAmmoWidgets();
 
-	BP_OnAmmoChanged(bCachedHasWeapon, CachedCurrentAmmo, CachedMaxAmmo);
+	BP_OnAmmoChanged(bCachedHasWeapon, CachedCurrentAmmo, CachedReserveAmmo);
 }
 
 void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText)
@@ -108,7 +108,7 @@ void UMyPlayerHUDWidget::RefreshAmmoWidgets()
 
 	if (AmmoText)
 	{
-		AmmoText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), CachedCurrentAmmo, CachedMaxAmmo)));
+		AmmoText->SetText(FText::FromString(FString::Printf(TEXT("%d / %d"), CachedCurrentAmmo, CachedReserveAmmo)));
 
 		const FLinearColor TextColor = (CachedCurrentAmmo <= 0)
 			? FLinearColor(0.92f, 0.28f, 0.28f, 1.0f)

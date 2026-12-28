@@ -251,7 +251,7 @@ void AMyPlayerController::EnsureInventoryWidgetInitialized()
 	InventoryWidget = CreateWidget<UMyInventoryWidget>(this, ResolvedWidgetClass);
 	if (InventoryWidget)
 	{
-		InventoryWidget->OnCloseRequested.AddUObject(this, &ThisClass::CloseInventory);
+		InventoryWidget->OnCloseRequested.AddUObject(this, &ThisClass::OnInventoryWidgetCloseRequested);
 		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
 		InventoryWidget->AddToViewport(10);
 	}
@@ -428,7 +428,11 @@ void AMyPlayerController::RefreshPlayerHUDAmmo()
 	const AMyWeapon* Weapon = BoundWeapon.Get();
 	if (IsValid(Weapon))
 	{
-		PlayerHUDWidget->UpdateAmmo(true, Weapon->GetCurrentAmmo(), Weapon->GetMaxMagazineAmmo());
+		const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
+		const int32 ReserveAmmo = InventoryComponent
+			? InventoryComponent->GetAmmoCountByWeaponType(Weapon->GetWeaponTypeTag())
+			: 0;
+		PlayerHUDWidget->UpdateAmmo(true, Weapon->GetCurrentAmmo(), ReserveAmmo);
 	}
 	else
 	{
@@ -477,6 +481,7 @@ void AMyPlayerController::BindToInventoryComponent()
 		}
 	}
 
+	RefreshPlayerHUDAmmo();
 	RefreshInventoryUI();
 }
 
@@ -526,13 +531,16 @@ void AMyPlayerController::OnWeaponSlotsChanged()
 
 void AMyPlayerController::OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo)
 {
-	if (PlayerHUDWidget)
-	{
-		PlayerHUDWidget->UpdateAmmo(true, InCurrentAmmo, InMaxAmmo);
-	}
+	RefreshPlayerHUDAmmo();
 }
 
 void AMyPlayerController::OnInventoryChanged()
 {
+	RefreshPlayerHUDAmmo();
 	RefreshInventoryUI();
+}
+
+void AMyPlayerController::OnInventoryWidgetCloseRequested()
+{
+	CloseInventory();
 }

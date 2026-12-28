@@ -240,19 +240,19 @@ void UMyInventoryWidget::BindWidgetEvents()
 	if (ItemList)
 	{
 		ItemList->SetSelectionMode(ESelectionMode::Single);
-		ItemList->OnItemSelectionChanged().AddUObject(this, &ThisClass::HandleListItemSelectionChanged);
-		ItemList->OnItemClicked().AddUObject(this, &ThisClass::HandleListItemClicked);
+		ItemList->OnItemSelectionChanged().AddUObject(this, &ThisClass::OnItemListSelectionChanged);
+		ItemList->OnItemClicked().AddUObject(this, &ThisClass::OnItemListClicked);
 	}
 
 	if (WeaponSlotWidgets.IsValidIndex(0))
 	{
 		if (WeaponSlotWidgets[0].SlotAssignButton)
 		{
-			WeaponSlotWidgets[0].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot1AssignClicked);
+			WeaponSlotWidgets[0].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1AssignButtonClicked);
 		}
 		if (WeaponSlotWidgets[0].SlotClearButton)
 		{
-			WeaponSlotWidgets[0].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot1ClearClicked);
+			WeaponSlotWidgets[0].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot1ClearButtonClicked);
 		}
 	}
 
@@ -260,11 +260,11 @@ void UMyInventoryWidget::BindWidgetEvents()
 	{
 		if (WeaponSlotWidgets[1].SlotAssignButton)
 		{
-			WeaponSlotWidgets[1].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot2AssignClicked);
+			WeaponSlotWidgets[1].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2AssignButtonClicked);
 		}
 		if (WeaponSlotWidgets[1].SlotClearButton)
 		{
-			WeaponSlotWidgets[1].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot2ClearClicked);
+			WeaponSlotWidgets[1].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot2ClearButtonClicked);
 		}
 	}
 
@@ -272,11 +272,11 @@ void UMyInventoryWidget::BindWidgetEvents()
 	{
 		if (WeaponSlotWidgets[2].SlotAssignButton)
 		{
-			WeaponSlotWidgets[2].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot3AssignClicked);
+			WeaponSlotWidgets[2].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3AssignButtonClicked);
 		}
 		if (WeaponSlotWidgets[2].SlotClearButton)
 		{
-			WeaponSlotWidgets[2].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot3ClearClicked);
+			WeaponSlotWidgets[2].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot3ClearButtonClicked);
 		}
 	}
 
@@ -284,11 +284,11 @@ void UMyInventoryWidget::BindWidgetEvents()
 	{
 		if (WeaponSlotWidgets[3].SlotAssignButton)
 		{
-			WeaponSlotWidgets[3].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot4AssignClicked);
+			WeaponSlotWidgets[3].SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4AssignButtonClicked);
 		}
 		if (WeaponSlotWidgets[3].SlotClearButton)
 		{
-			WeaponSlotWidgets[3].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleSlot4ClearClicked);
+			WeaponSlotWidgets[3].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4ClearButtonClicked);
 		}
 	}
 }
@@ -314,7 +314,7 @@ void UMyInventoryWidget::UnbindWidgetEvents()
 	}
 }
 
-void UMyInventoryWidget::HandleListItemSelectionChanged(UObject* InSelectedItem)
+void UMyInventoryWidget::OnItemListSelectionChanged(UObject* InSelectedItem)
 {
 	if (bIsRefreshingList)
 	{
@@ -328,7 +328,7 @@ void UMyInventoryWidget::HandleListItemSelectionChanged(UObject* InSelectedItem)
 	RefreshWeaponSlotCards();
 }
 
-void UMyInventoryWidget::HandleListItemClicked(UObject* InClickedItem)
+void UMyInventoryWidget::OnItemListClicked(UObject* InClickedItem)
 {
 	if (bIsRefreshingList)
 	{
@@ -405,7 +405,7 @@ void UMyInventoryWidget::RefreshSelectedItemDetails()
 	{
 		if (RowData->ItemType == EMyItemType::Weapon)
 		{
-			const AMyWeapon* WeaponDefaults = RowData->WeaponClass ? RowData->WeaponClass.GetDefaultObject() : nullptr;
+			const AMyWeapon* WeaponDefaults = RowData->WeaponData.WeaponClass ? RowData->WeaponData.WeaponClass.GetDefaultObject() : nullptr;
 			const int32 MaxAmmo = WeaponDefaults ? WeaponDefaults->GetMaxMagazineAmmo() : 0;
 			const int32 AssignedSlot = FindAssignedSlotForItem(SelectedItem->InstanceId);
 			const FString SlotStatus = (AssignedSlot != INDEX_NONE)
@@ -521,7 +521,7 @@ void UMyInventoryWidget::RefreshWeaponSlotCards()
 
 			if (SlotSet.SlotStateText)
 			{
-				const AMyWeapon* WeaponDefaults = RowData->WeaponClass ? RowData->WeaponClass.GetDefaultObject() : nullptr;
+				const AMyWeapon* WeaponDefaults = RowData->WeaponData.WeaponClass ? RowData->WeaponData.WeaponClass.GetDefaultObject() : nullptr;
 				const int32 MaxAmmo = WeaponDefaults ? WeaponDefaults->GetMaxMagazineAmmo() : 0;
 				const FString AmmoPart = (MaxAmmo > 0)
 					? FString::Printf(TEXT("%d / %d"), SlotItem->SavedAmmo, MaxAmmo)
@@ -625,45 +625,45 @@ bool UMyInventoryWidget::IsSelectedItemAssignableWeapon() const
 	}
 
 	const FMyItemTableRowData* RowData = InventoryComponent->FindItemRowData(SelectedItemInstanceId);
-	return RowData != nullptr && RowData->ItemType == EMyItemType::Weapon && RowData->WeaponClass != nullptr;
+	return RowData != nullptr && RowData->ItemType == EMyItemType::Weapon && RowData->WeaponData.WeaponClass != nullptr;
 }
 
-void UMyInventoryWidget::HandleSlot1AssignClicked()
+void UMyInventoryWidget::OnSlot1AssignButtonClicked()
 {
 	TryAssignSelectedItemToSlot(0);
 }
 
-void UMyInventoryWidget::HandleSlot2AssignClicked()
+void UMyInventoryWidget::OnSlot2AssignButtonClicked()
 {
 	TryAssignSelectedItemToSlot(1);
 }
 
-void UMyInventoryWidget::HandleSlot3AssignClicked()
+void UMyInventoryWidget::OnSlot3AssignButtonClicked()
 {
 	TryAssignSelectedItemToSlot(2);
 }
 
-void UMyInventoryWidget::HandleSlot4AssignClicked()
+void UMyInventoryWidget::OnSlot4AssignButtonClicked()
 {
 	TryAssignSelectedItemToSlot(3);
 }
 
-void UMyInventoryWidget::HandleSlot1ClearClicked()
+void UMyInventoryWidget::OnSlot1ClearButtonClicked()
 {
 	ClearWeaponSlot(0);
 }
 
-void UMyInventoryWidget::HandleSlot2ClearClicked()
+void UMyInventoryWidget::OnSlot2ClearButtonClicked()
 {
 	ClearWeaponSlot(1);
 }
 
-void UMyInventoryWidget::HandleSlot3ClearClicked()
+void UMyInventoryWidget::OnSlot3ClearButtonClicked()
 {
 	ClearWeaponSlot(2);
 }
 
-void UMyInventoryWidget::HandleSlot4ClearClicked()
+void UMyInventoryWidget::OnSlot4ClearButtonClicked()
 {
 	ClearWeaponSlot(3);
 }

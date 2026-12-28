@@ -58,14 +58,21 @@ private:
 	UAnimMontage* ResolveUnarmedAttackMontage() const;
 	static void ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped);
 
-	UFUNCTION()
 	void RefreshEquipmentAnimation();
+	void OnEquippedWeaponChanged();
+
+	UFUNCTION()
+	void OnMeshAnimInitialized();
+
+	UFUNCTION()
+	void OnFirstPersonMeshAnimInitialized();
 
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
 	void PrimaryAttackInput();
 	void StartAimInput();
 	void StopAimInput();
+	void ReloadInput();
 	void InteractInput();
 	void InventoryInput();
 	void WeaponSlot1Input();

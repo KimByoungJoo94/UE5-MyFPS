@@ -4,6 +4,7 @@
 #include "Item/MyInventoryTypes.h"
 #include "MyInventoryComponent.generated.h"
 
+struct FGameplayTag;
 struct FMyItemTableRowData;
 
 DECLARE_MULTICAST_DELEGATE(FOnInventoryChanged);
@@ -22,9 +23,11 @@ public:
 	const TArray<FMyInventoryItem>& GetItems() const { return Items; }
 	const FMyInventoryItem* FindItemById(int32 InInstanceId) const;
 	const FMyItemTableRowData* FindItemRowData(int32 InInstanceId) const;
+	int32 GetAmmoCountByWeaponType(const FGameplayTag& InWeaponTypeTag) const;
 
 	int32 AddItem(FName InItemRowName, int32 InCount = 1, int32 InInitialAmmo = INDEX_NONE);
 	bool RemoveItemById(int32 InInstanceId, int32 InCount = 1);
+	int32 ConsumeAmmoByWeaponType(const FGameplayTag& InWeaponTypeTag, int32 InMaxAmountToConsume);
 	bool UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSavedAmmo);
 
 public:

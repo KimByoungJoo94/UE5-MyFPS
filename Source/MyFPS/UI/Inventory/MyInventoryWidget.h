@@ -65,8 +65,8 @@ private:
 	void BindWidgetEvents();
 	void UnbindWidgetEvents();
 
-	void HandleListItemSelectionChanged(UObject* InSelectedItem);
-	void HandleListItemClicked(UObject* InClickedItem);
+	void OnItemListSelectionChanged(UObject* InSelectedItem);
+	void OnItemListClicked(UObject* InClickedItem);
 
 	void RefreshSelectedItemDetails();
 	void RefreshWeaponSlotCards();
@@ -77,28 +77,28 @@ private:
 	bool IsSelectedItemAssignableWeapon() const;
 
 	UFUNCTION()
-	void HandleSlot1AssignClicked();
+	void OnSlot1AssignButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot2AssignClicked();
+	void OnSlot2AssignButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot3AssignClicked();
+	void OnSlot3AssignButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot4AssignClicked();
+	void OnSlot4AssignButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot1ClearClicked();
+	void OnSlot1ClearButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot2ClearClicked();
+	void OnSlot2ClearButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot3ClearClicked();
+	void OnSlot3ClearButtonClicked();
 
 	UFUNCTION()
-	void HandleSlot4ClearClicked();
+	void OnSlot4ClearButtonClicked();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidgetOptional))

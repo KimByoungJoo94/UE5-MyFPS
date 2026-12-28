@@ -260,14 +260,14 @@ void AMyPlayerCharacter::BeginPlay()
 		FirstPersonMesh->SetAnimInstanceClass(CachedDefaultFirstPersonAnimClass);
 	}
 
-	EquipmentComponent->OnEquippedWeaponChanged.AddUObject(this, &ThisClass::RefreshEquipmentAnimation);
+	EquipmentComponent->OnEquippedWeaponChanged.AddUObject(this, &ThisClass::OnEquippedWeaponChanged);
 	if (GetMesh())
 	{
-		GetMesh()->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+		GetMesh()->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::OnMeshAnimInitialized);
 	}
 	if (FirstPersonMesh)
 	{
-		FirstPersonMesh->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::RefreshEquipmentAnimation);
+		FirstPersonMesh->OnAnimInitialized.AddUniqueDynamic(this, &ThisClass::OnFirstPersonMeshAnimInitialized);
 	}
 	RefreshEquipmentAnimation();
 }
@@ -344,6 +344,21 @@ void AMyPlayerCharacter::ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstan
 	{
 		UseEquippedLocomotionProperty->SetPropertyValue_InContainer(InAnimInstance, bInEquipped);
 	}
+}
+
+void AMyPlayerCharacter::OnEquippedWeaponChanged()
+{
+	RefreshEquipmentAnimation();
+}
+
+void AMyPlayerCharacter::OnMeshAnimInitialized()
+{
+	RefreshEquipmentAnimation();
+}
+
+void AMyPlayerCharacter::OnFirstPersonMeshAnimInitialized()
+{
+	RefreshEquipmentAnimation();
 }
 
 void AMyPlayerCharacter::RefreshEquipmentAnimation()
@@ -577,6 +592,11 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			EnhancedInputComponent->BindAction(InputDataAsset->AimAction, ETriggerEvent::Canceled, this, &AMyPlayerCharacter::StopAimInput);
 		}
 
+		if (InputDataAsset->ReloadAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->ReloadAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ReloadInput);
+		}
+
 		if (InputDataAsset->InteractAction)
 		{
 			EnhancedInputComponent->BindAction(InputDataAsset->InteractAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InteractInput);
@@ -713,6 +733,29 @@ void AMyPlayerCharacter::StopAimInput()
 	SetAimingTagActive(false);
 }
 
+void AMyPlayerCharacter::ReloadInput()
+{
+	if (IsAlive() == false || EquipmentComponent == nullptr || EquipmentComponent->GetEquippedWeapon() == nullptr)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		FGameplayTagContainer ReloadAbilityTags;
+		ReloadAbilityTags.AddTag(MyGameplayTags::Ability_Weapon_Reload);
+		AbilitySystemComponent->TryActivateAbilitiesByTag(ReloadAbilityTags);
+	}
+}
+
 void AMyPlayerCharacter::InteractInput()
 {
 	if (IsAlive() == false)
@@ -794,7 +837,8 @@ bool AMyPlayerCharacter::CanAimCurrently() const
 
 	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
-		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping))
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
 		{
 			return false;
 		}

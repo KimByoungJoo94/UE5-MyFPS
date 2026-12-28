@@ -21,6 +21,36 @@ enum class EMyItemType : uint8
 };
 
 USTRUCT(BlueprintType)
+struct MYFPS_API FMyWeaponItemData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TSubclassOf<AMyWeapon> WeaponClass;
+};
+
+USTRUCT(BlueprintType)
+struct MYFPS_API FMyAmmoItemData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo", meta = (Categories = "Weapon.Type"))
+	FGameplayTag WeaponTypeTag;
+};
+
+USTRUCT(BlueprintType)
+struct MYFPS_API FMyConsumableItemData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	TSubclassOf<UGameplayEffect> ConsumeEffectClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
+	float EffectMagnitude = 0.0f;
+};
+
+USTRUCT(BlueprintType)
 struct MYFPS_API FMyItemTableRowData : public FTableRowBase
 {
 	GENERATED_BODY()
@@ -51,17 +81,13 @@ struct MYFPS_API FMyItemTableRowData : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Weapon",
 		meta = (EditCondition = "ItemType == EMyItemType::Weapon", EditConditionHides))
-	TSubclassOf<AMyWeapon> WeaponClass;
+	FMyWeaponItemData WeaponData;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Ammo",
-		meta = (Categories = "Weapon.Type", EditCondition = "ItemType == EMyItemType::Ammo", EditConditionHides))
-	FGameplayTag AmmoWeaponTypeTag;
+		meta = (EditCondition = "ItemType == EMyItemType::Ammo", EditConditionHides))
+	FMyAmmoItemData AmmoData;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Consumable",
 		meta = (EditCondition = "ItemType == EMyItemType::Consumable", EditConditionHides))
-	TSubclassOf<UGameplayEffect> ConsumeEffectClass;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Consumable",
-		meta = (EditCondition = "ItemType == EMyItemType::Consumable", EditConditionHides))
-	float EffectMagnitude = 0.0f;
+	FMyConsumableItemData ConsumableData;
 };

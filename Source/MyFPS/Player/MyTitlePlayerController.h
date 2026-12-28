@@ -19,13 +19,13 @@ protected:
 
 private:
 	UFUNCTION()
-	void OnStoryClicked();
+	void OnStoryButtonClicked();
 
 	UFUNCTION()
-	void OnMultiplayerClicked();
+	void OnMultiplayerButtonClicked();
 
 	UFUNCTION()
-	void OnQuitClicked();
+	void OnQuitButtonClicked();
 
 	void OpenTitleDestination(const TSoftObjectPtr<UWorld>& InLevel, const FText& InPendingText);
 

@@ -65,6 +65,7 @@ private:
 	void OnWeaponSlotsChanged();
 	void OnWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
 	void OnInventoryChanged();
+	void OnInventoryWidgetCloseRequested();
 
 private:
 	UPROPERTY(Config, EditDefaultsOnly, Category = "UI")

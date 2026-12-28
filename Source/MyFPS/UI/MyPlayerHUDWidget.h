@@ -14,7 +14,7 @@ class MYFPS_API UMyPlayerHUDWidget : public UUserWidget
 
 public:
 	void UpdateHealth(float InCurrentHealth, float InMaxHealth);
-	void UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InMaxAmmo);
+	void UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
 	void UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText);
 
 protected:
@@ -24,7 +24,7 @@ protected:
 	void BP_OnHealthChanged(float InCurrentHealth, float InMaxHealth, float InHealthPercent);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Ammo Changed"))
-	void BP_OnAmmoChanged(bool bInHasWeapon, int32 InCurrentAmmo, int32 InMaxAmmo);
+	void BP_OnAmmoChanged(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "HUD", meta = (DisplayName = "On Interaction Prompt Changed"))
 	void BP_OnInteractionPromptChanged(bool bInVisible, const FText& InPromptText);
@@ -58,7 +58,7 @@ private:
 	float CachedMaxHealth = 100.0f;
 	bool bCachedHasWeapon = false;
 	int32 CachedCurrentAmmo = 0;
-	int32 CachedMaxAmmo = 0;
+	int32 CachedReserveAmmo = 0;
 	bool bCachedInteractionVisible = false;
 	FText CachedInteractionText;
 };
