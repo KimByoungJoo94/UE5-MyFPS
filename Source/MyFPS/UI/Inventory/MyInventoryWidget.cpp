@@ -398,6 +398,12 @@ void UMyInventoryWidget::RefreshSelectedItemDetails()
 			SelectedItemTypeText->SetText(FText::FromString(
 				FString::Printf(TEXT("Ammo  |  Quantity: x%d / %d"), SelectedItem->StackCount, MaxStack)));
 		}
+		else if (RowData->ItemType == EMyItemType::Throwable)
+		{
+			const int32 MaxStack = FMath::Max(1, RowData->MaxStackCount);
+			SelectedItemTypeText->SetText(FText::FromString(
+				FString::Printf(TEXT("Throwable  |  Quantity: x%d / %d  •  Press [Q] to Throw"), SelectedItem->StackCount, MaxStack)));
+		}
 		else
 		{
 			SelectedItemTypeText->SetText(FText::FromString(FString::Printf(TEXT("Quantity: x%d"), SelectedItem->StackCount)));

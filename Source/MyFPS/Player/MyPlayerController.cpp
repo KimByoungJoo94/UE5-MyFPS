@@ -147,6 +147,7 @@ void AMyPlayerController::OnUnPossess()
 	UnbindPlayerHUDFromEquipment();
 	RefreshPlayerHUDAmmo();
 	RefreshPlayerHUDFireMode();
+	RefreshPlayerHUDGrenadeCount();
 	RefreshPlayerHUDInteractionPrompt();
 	RefreshPlayerHUDCrosshair();
 
@@ -471,6 +472,18 @@ void AMyPlayerController::RefreshPlayerHUDFireMode()
 	}
 }
 
+void AMyPlayerController::RefreshPlayerHUDGrenadeCount()
+{
+	if (PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
+	const int32 GrenadeCount = InventoryComponent ? InventoryComponent->GetTotalThrowableCount() : 0;
+	PlayerHUDWidget->UpdateGrenadeCount(GrenadeCount);
+}
+
 void AMyPlayerController::RefreshPlayerHUDInteractionPrompt()
 {
 	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
@@ -539,6 +552,7 @@ void AMyPlayerController::BindToInventoryComponent()
 	}
 
 	RefreshPlayerHUDAmmo();
+	RefreshPlayerHUDGrenadeCount();
 	RefreshInventoryUI();
 }
 
@@ -599,6 +613,7 @@ void AMyPlayerController::OnWeaponFireModeChanged(EMyWeaponFireMode InFireMode)
 void AMyPlayerController::OnInventoryChanged()
 {
 	RefreshPlayerHUDAmmo();
+	RefreshPlayerHUDGrenadeCount();
 	RefreshInventoryUI();
 }
 

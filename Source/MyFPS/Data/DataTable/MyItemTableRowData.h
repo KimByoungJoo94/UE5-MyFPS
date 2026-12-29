@@ -4,6 +4,7 @@
 #include "GameplayTagContainer.h"
 #include "MyItemTableRowData.generated.h"
 
+class AMyGrenadeProjectile;
 class AMyWeapon;
 class UGameplayEffect;
 class UMaterialInterface;
@@ -15,7 +16,8 @@ enum class EMyItemType : uint8
 {
 	Weapon,
 	Ammo,
-	Consumable
+	Consumable,
+	Throwable
 };
 
 USTRUCT(BlueprintType)
@@ -52,6 +54,15 @@ struct MYFPS_API FMyConsumableItemData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Consumable")
 	float EffectMagnitude = 0.0f;
+};
+
+USTRUCT(BlueprintType)
+struct MYFPS_API FMyThrowableItemData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Throwable")
+	TSubclassOf<AMyGrenadeProjectile> ProjectileClass;
 };
 
 USTRUCT(BlueprintType)
@@ -94,4 +105,8 @@ struct MYFPS_API FMyItemTableRowData : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Consumable",
 		meta = (EditCondition = "ItemType == EMyItemType::Consumable", EditConditionHides))
 	FMyConsumableItemData ConsumableData;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Throwable",
+		meta = (EditCondition = "ItemType == EMyItemType::Throwable", EditConditionHides))
+	FMyThrowableItemData ThrowableData;
 };

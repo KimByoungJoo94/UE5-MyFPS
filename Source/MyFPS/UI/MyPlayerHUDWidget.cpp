@@ -32,6 +32,13 @@ void UMyPlayerHUDWidget::UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InF
 	RefreshFireModeWidgets();
 }
 
+void UMyPlayerHUDWidget::UpdateGrenadeCount(int32 InGrenadeCount)
+{
+	CachedGrenadeCount = FMath::Max(0, InGrenadeCount);
+
+	RefreshGrenadeWidgets();
+}
+
 void UMyPlayerHUDWidget::UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText)
 {
 	bCachedInteractionVisible = bInVisible && InPromptText.IsEmpty() == false;
@@ -55,6 +62,7 @@ void UMyPlayerHUDWidget::NativeConstruct()
 	RefreshHealthWidgets();
 	RefreshAmmoWidgets();
 	RefreshFireModeWidgets();
+	RefreshGrenadeWidgets();
 	RefreshInteractionWidgets();
 	RefreshCrosshairWidgets();
 }
@@ -120,6 +128,24 @@ void UMyPlayerHUDWidget::RefreshFireModeWidgets()
 		? FLinearColor(0.48f, 0.84f, 1.0f, 1.0f)
 		: FLinearColor(0.84f, 0.88f, 0.94f, 1.0f);
 	FireModeText->SetColorAndOpacity(FSlateColor(ModeColor));
+}
+
+void UMyPlayerHUDWidget::RefreshGrenadeWidgets()
+{
+	if (GrenadeContainer)
+	{
+		GrenadeContainer->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+
+	if (GrenadeCountText)
+	{
+		GrenadeCountText->SetText(FText::AsNumber(CachedGrenadeCount));
+
+		const FLinearColor CountColor = (CachedGrenadeCount <= 0)
+			? FLinearColor(0.55f, 0.60f, 0.68f, 1.0f)
+			: FLinearColor::White;
+		GrenadeCountText->SetColorAndOpacity(FSlateColor(CountColor));
+	}
 }
 
 void UMyPlayerHUDWidget::RefreshInteractionWidgets()

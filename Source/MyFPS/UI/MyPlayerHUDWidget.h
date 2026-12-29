@@ -18,6 +18,7 @@ public:
 	void UpdateHealth(float InCurrentHealth, float InMaxHealth);
 	void UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
 	void UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InFireMode);
+	void UpdateGrenadeCount(int32 InGrenadeCount);
 	void UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText);
 	void UpdateCrosshair(bool bInVisible, float InOpacity = 1.0f);
 
@@ -28,6 +29,7 @@ private:
 	void RefreshHealthWidgets();
 	void RefreshAmmoWidgets();
 	void RefreshFireModeWidgets();
+	void RefreshGrenadeWidgets();
 	void RefreshInteractionWidgets();
 	void RefreshCrosshairWidgets();
 
@@ -51,6 +53,12 @@ protected:
 	TObjectPtr<UTextBlock> AmmoText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
+	TObjectPtr<UWidget> GrenadeContainer;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
+	TObjectPtr<UTextBlock> GrenadeCountText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UWidget> InteractionContainer;
 
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
@@ -63,6 +71,7 @@ private:
 	int32 CachedCurrentAmmo = 0;
 	int32 CachedReserveAmmo = 0;
 	EMyWeaponFireMode CachedFireMode{};
+	int32 CachedGrenadeCount = 0;
 	bool bCachedInteractionVisible = false;
 	FText CachedInteractionText;
 	bool bCachedCrosshairVisible = true;

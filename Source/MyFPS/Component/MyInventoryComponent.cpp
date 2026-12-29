@@ -70,6 +70,26 @@ int32 UMyInventoryComponent::GetAmmoCountByWeaponType(const FGameplayTag& InWeap
 	return TotalAmmoCount;
 }
 
+int32 UMyInventoryComponent::GetTotalThrowableCount() const
+{
+	int32 TotalThrowableCount = 0;
+	for (const FMyInventoryItem& Entry : ItemArray)
+	{
+		if (Entry.IsValid() == false)
+		{
+			continue;
+		}
+
+		const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, Entry.ItemRowName);
+		if (ItemRowData && ItemRowData->ItemType == EMyItemType::Throwable)
+		{
+			TotalThrowableCount += Entry.StackCount;
+		}
+	}
+
+	return TotalThrowableCount;
+}
+
 FMyInventoryItem* UMyInventoryComponent::FindMutableItemById(int32 InInstanceId)
 {
 	if (InInstanceId == INDEX_NONE)
@@ -264,6 +284,47 @@ int32 UMyInventoryComponent::ConsumeAmmoByWeaponType(const FGameplayTag& InWeapo
 	}
 
 	return TotalConsumed;
+}
+
+bool UMyInventoryComponent::ConsumeFirstThrowable(FName& OutConsumedItemRowName)
+{
+	OutConsumedItemRowName = NAME_None;
+
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return false;
+	}
+
+	for (int32 ItemIndex = 0; ItemIndex < ItemArray.Num(); ++ItemIndex)
+	{
+		FMyInventoryItem& Entry = ItemArray[ItemIndex];
+		if (Entry.IsValid() == false)
+		{
+			continue;
+		}
+
+		const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, Entry.ItemRowName);
+		if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Throwable)
+		{
+			continue;
+		}
+
+		OutConsumedItemRowName = Entry.ItemRowName;
+		if (Entry.StackCount > 1)
+		{
+			--Entry.StackCount;
+		}
+		else
+		{
+			ItemArray.RemoveAt(ItemIndex);
+		}
+
+		OnRep_ItemArray();
+		return true;
+	}
+
+	return false;
 }
 
 bool UMyInventoryComponent::UpdateWeaponSavedAmmo(int32 InInstanceId, int32 InSavedAmmo)

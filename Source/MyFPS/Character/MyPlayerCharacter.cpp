@@ -25,6 +25,7 @@
 #include "Ability/MyEquipAbility.h"
 #include "Ability/MyHoldBreathAbility.h"
 #include "Ability/MyInteractAbility.h"
+#include "Ability/MyThrowGrenadeAbility.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyCharacterMovementComponent.h"
 #include "Component/MyEquipmentComponent.h"
@@ -240,6 +241,11 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		MoveComponent != nullptr &&
 		GetVelocity().SizeSquared2D() > FMath::Square(MoveComponent->MaxWalkSpeed + 10.0f);
 
+	const bool bHoldingBreathInAds = bShouldAim && IsHoldingBreath();
+	const UAbilitySystemComponent* CurrentASC = GetAbilitySystemComponent();
+	const bool bCurrentlyThrowingGrenade = CurrentASC != nullptr &&
+		CurrentASC->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade);
+
 	const bool bCanAdvanceCameraState = (DeltaTime > KINDA_SMALL_NUMBER) && (LastViewSwayUpdateFrame != GFrameCounter);
 	if (bCanAdvanceCameraState)
 	{
@@ -255,11 +261,16 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 			DeltaTime,
 			SlideCameraInterpSpeed);
 
+		CurrentGrenadeThrowCameraAlpha = FMath::FInterpTo(
+			CurrentGrenadeThrowCameraAlpha,
+			bCurrentlyThrowingGrenade ? 1.0f : 0.0f,
+			DeltaTime,
+			GrenadeThrowCameraInterpSpeed);
+
 		const float TargetAlpha = bShouldAim ? 1.0f : 0.0f;
 		const float InterpSpeed = IsValid(EquippedWeapon) ? EquippedWeapon->GetAimInterpSpeed() : 14.0f;
 		CurrentAimAlpha = FMath::FInterpTo(CurrentAimAlpha, TargetAlpha, DeltaTime, InterpSpeed);
 
-		const bool bHoldingBreathInAds = bShouldAim && IsHoldingBreath();
 		CurrentHoldBreathFocusAlpha = FMath::FInterpTo(
 			CurrentHoldBreathFocusAlpha,
 			bHoldingBreathInAds ? 1.0f : 0.0f,
@@ -281,6 +292,22 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 			OutResult.FOV += SlideFieldOfViewOffset * SmoothedSlideAlpha;
 		}
 		OutResult.Rotation.Roll += SlideCameraRollAngle * SmoothedSlideAlpha * (1.0f - CurrentAimAlpha);
+	}
+
+	if (CurrentGrenadeThrowCameraAlpha > KINDA_SMALL_NUMBER)
+	{
+		const float SmoothedThrowAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentGrenadeThrowCameraAlpha, 1.5f);
+		if (FMath::Abs(GrenadeThrowFieldOfViewOffset) > KINDA_SMALL_NUMBER)
+		{
+			OutResult.FOV += GrenadeThrowFieldOfViewOffset * SmoothedThrowAlpha;
+		}
+		if (OutResult.bUseFirstPersonParameters && FMath::Abs(GrenadeThrowFirstPersonFOVOffset) > KINDA_SMALL_NUMBER)
+		{
+			OutResult.FirstPersonFOV = FMath::Clamp(
+				OutResult.FirstPersonFOV + (GrenadeThrowFirstPersonFOVOffset * SmoothedThrowAlpha),
+				20.0f,
+				120.0f);
+		}
 	}
 
 	float SmoothedAimAlpha = 0.0f;
@@ -430,6 +457,17 @@ UAnimMontage* AMyPlayerCharacter::ResolveUnarmedAttackMontage() const
 	}
 
 	return UnarmedAttackMontage;
+}
+
+UAnimMontage* AMyPlayerCharacter::ResolveGrenadeTossMontage() const
+{
+	if (GrenadeTossMontage != nullptr)
+	{
+		return GrenadeTossMontage;
+	}
+
+	static const TCHAR* DefaultGrenadeMontagePath = TEXT("/Game/MyFPS/Character/Animation/AM_GrenadeToss.AM_GrenadeToss");
+	return LoadObject<UAnimMontage>(nullptr, DefaultGrenadeMontagePath);
 }
 
 void AMyPlayerCharacter::ApplyEquippedLocomotionFlag(UAnimInstance* InAnimInstance, bool bInEquipped)
@@ -608,6 +646,9 @@ void AMyPlayerCharacter::UnPossessed()
 	CurrentHoldBreathFocusAlpha = 0.0f;
 	CurrentSprintCameraAlpha = 0.0f;
 	CurrentSlideCameraAlpha = 0.0f;
+	CurrentGrenadeThrowCameraAlpha = 0.0f;
+	CurrentGrenadeThrowWhipAlpha = 0.0f;
+	bHasGrenadeThrowBoneBaseline = false;
 	CurrentFirstPersonCrouchOffsetZ = 0.0f;
 	ResetViewBobAndSwayState();
 	ResetWeaponRecoilState();
@@ -737,6 +778,11 @@ void AMyPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 			EnhancedInputComponent->BindAction(InputDataAsset->ToggleFireModeAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ToggleFireModeInput);
 		}
 
+		if (InputDataAsset->ThrowGrenadeAction)
+		{
+			EnhancedInputComponent->BindAction(InputDataAsset->ThrowGrenadeAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::ThrowGrenadeInput);
+		}
+
 		if (InputDataAsset->InteractAction)
 		{
 			EnhancedInputComponent->BindAction(InputDataAsset->InteractAction, ETriggerEvent::Started, this, &AMyPlayerCharacter::InteractInput);
@@ -804,6 +850,11 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyHoldBreathAbility::StaticClass()) == nullptr)
 			{
 				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyHoldBreathAbility::StaticClass(), 1));
+			}
+
+			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyThrowGrenadeAbility::StaticClass()) == nullptr)
+			{
+				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyThrowGrenadeAbility::StaticClass(), 1));
 			}
 		}
 	}
@@ -978,7 +1029,8 @@ void AMyPlayerCharacter::ToggleSprintInput()
 
 	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
-		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading) ||
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade))
 		{
 			return;
 		}
@@ -1223,6 +1275,15 @@ void AMyPlayerCharacter::StartPrimaryAttackInput()
 
 	StopSprinting();
 
+	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade))
+		{
+			bWantsToPrimaryAttack = false;
+			return;
+		}
+	}
+
 	if (EquipmentComponent && EquipmentComponent->GetEquippedWeapon() != nullptr)
 	{
 		bWantsToPrimaryAttack = true;
@@ -1280,7 +1341,8 @@ bool AMyPlayerCharacter::TryActivateEquippedWeaponFire()
 
 	if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Firing) ||
 		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
-		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade))
 	{
 		return false;
 	}
@@ -1363,6 +1425,58 @@ void AMyPlayerCharacter::ToggleFireModeInput()
 	EquipmentComponent->RequestToggleFireMode();
 }
 
+void AMyPlayerCharacter::ThrowGrenadeInput()
+{
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
+	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+	{
+		if (MyPlayerController->IsInventoryOpen())
+		{
+			return;
+		}
+	}
+
+	UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent();
+	if (AbilitySystemComponent == nullptr)
+	{
+		return;
+	}
+
+	if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Firing))
+	{
+		return;
+	}
+
+	bWantsToPrimaryAttack = false;
+	StopAimInput();
+	StopSprinting();
+	ResetWeaponRecoilState();
+
+	if (UAnimMontage* ActiveUnarmedMontage = ResolveUnarmedAttackMontage())
+	{
+		if (UAnimInstance* ThirdPersonAnim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			if (ThirdPersonAnim->Montage_IsPlaying(ActiveUnarmedMontage))
+			{
+				StopAnimMontage(ActiveUnarmedMontage);
+			}
+		}
+		BufferedUnarmedAttackSectionName = NAME_None;
+		BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
+	}
+
+	FGameplayTagContainer ThrowAbilityTagContainer;
+	ThrowAbilityTagContainer.AddTag(MyGameplayTags::Ability_Weapon_ThrowGrenade);
+	AbilitySystemComponent->TryActivateAbilitiesByTag(ThrowAbilityTagContainer);
+}
+
 void AMyPlayerCharacter::InteractInput()
 {
 	if (IsAlive() == false)
@@ -1428,6 +1542,14 @@ void AMyPlayerCharacter::SelectWeaponSlotInput(int32 InSlotIndex)
 		}
 	}
 
+	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade))
+		{
+			return;
+		}
+	}
+
 	bWantsToPrimaryAttack = false;
 	StopHoldBreath();
 	EquipmentComponent->RequestActivateSlot(InSlotIndex);
@@ -1451,7 +1573,8 @@ bool AMyPlayerCharacter::CanAimCurrently() const
 	if (const UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
 	{
 		if (AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Equipping) ||
-			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading))
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_Reloading) ||
+			AbilitySystemComponent->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade))
 		{
 			return false;
 		}
@@ -1618,7 +1741,118 @@ void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
 	CameraDeltaRotation.Pitch += StepPitchWave * CamBobPitchAmp * CamStepWeight;
 	CameraDeltaRotation.Roll += StepHorizWave * CamBobRollAmp * CamStepWeight;
 
-	InOutCameraView.Location += BaseCamTransform.TransformVectorNoScale(CameraLocalStepOffset);
+	const float SmoothedGrenadeThrowAlpha = (CurrentGrenadeThrowCameraAlpha > KINDA_SMALL_NUMBER)
+		? FMath::InterpEaseInOut(0.0f, 1.0f, CurrentGrenadeThrowCameraAlpha, 1.5f)
+		: 0.0f;
+
+	const UAbilitySystemComponent* ThrowASC = GetAbilitySystemComponent();
+	const bool bThrowingGrenadeNow = ThrowASC != nullptr &&
+		ThrowASC->HasMatchingGameplayTag(MyGameplayTags::State_Weapon_ThrowingGrenade);
+	if (bThrowingGrenadeNow == false && SmoothedGrenadeThrowAlpha <= KINDA_SMALL_NUMBER)
+	{
+		bHasGrenadeThrowBoneBaseline = false;
+		CurrentGrenadeThrowWhipAlpha = 0.0f;
+	}
+
+	FVector ThrowCameraWorldOffset = FVector::ZeroVector;
+	if (SmoothedGrenadeThrowAlpha > KINDA_SMALL_NUMBER)
+	{
+		FVector HeadFromPelvisDelta = FVector::ZeroVector;
+		FRotator AnimEyeRotDelta = FRotator::ZeroRotator;
+		float TargetBoneWhipAlpha = 0.0f;
+
+		if (const USkeletalMeshComponent* ThirdPersonMesh = GetMesh())
+		{
+			static const FName PelvisBoneName(TEXT("pelvis"));
+			static const FName Spine03BoneName(TEXT("spine_03"));
+			static const FName HeadBoneName(TEXT("head"));
+			static const FName LeftHandBoneName(TEXT("hand_l"));
+
+			if (ThirdPersonMesh->DoesSocketExist(HeadBoneName) &&
+				ThirdPersonMesh->DoesSocketExist(PelvisBoneName) &&
+				ThirdPersonMesh->DoesSocketExist(Spine03BoneName) &&
+				ThirdPersonMesh->DoesSocketExist(LeftHandBoneName))
+			{
+				const FTransform MeshRelTransform = ThirdPersonMesh->GetRelativeTransform();
+				const FQuat MeshRelRotation = MeshRelTransform.GetRotation();
+				const FTransform PelvisComp = ThirdPersonMesh->GetSocketTransform(PelvisBoneName, RTS_Component);
+				const FTransform Spine03Comp = ThirdPersonMesh->GetSocketTransform(Spine03BoneName, RTS_Component);
+				const FTransform HeadComp = ThirdPersonMesh->GetSocketTransform(HeadBoneName, RTS_Component);
+				const FTransform LeftHandComp = ThirdPersonMesh->GetSocketTransform(LeftHandBoneName, RTS_Component);
+
+				const FVector CurrentHeadFromPelvisChar = MeshRelRotation.RotateVector(HeadComp.GetLocation() - PelvisComp.GetLocation());
+				const FVector CurrentHandFromChestChar = MeshRelRotation.RotateVector(LeftHandComp.GetLocation() - Spine03Comp.GetLocation());
+				const FTransform HeadToEyeTransform(FRotator(0.0f, 90.0f, -90.0f), FVector(-2.8f, 5.89f, 0.0f));
+				const FRotator CurrentAnimEyeCharRot = (HeadToEyeTransform * HeadComp * MeshRelTransform).Rotator();
+
+				if (bHasGrenadeThrowBoneBaseline == false)
+				{
+					ThrowBaselineHeadFromPelvisChar = CurrentHeadFromPelvisChar;
+					ThrowBaselineAnimEyeCharRot = CurrentAnimEyeCharRot;
+					ThrowLowestHandFromChestChar = CurrentHandFromChestChar;
+					bHasGrenadeThrowBoneBaseline = true;
+				}
+				else if (bThrowingGrenadeNow)
+				{
+					ThrowLowestHandFromChestChar.X = FMath::Min(ThrowLowestHandFromChestChar.X, CurrentHandFromChestChar.X);
+					ThrowLowestHandFromChestChar.Z = FMath::Min(ThrowLowestHandFromChestChar.Z, CurrentHandFromChestChar.Z);
+				}
+
+				HeadFromPelvisDelta = CurrentHeadFromPelvisChar - ThrowBaselineHeadFromPelvisChar;
+				AnimEyeRotDelta = (CurrentAnimEyeCharRot - ThrowBaselineAnimEyeCharRot).GetNormalized();
+
+				const float HandWhipUp = FMath::Max(0.0f, CurrentHandFromChestChar.Z - ThrowLowestHandFromChestChar.Z);
+				const float HandWhipFwd = FMath::Max(0.0f, CurrentHandFromChestChar.X - ThrowLowestHandFromChestChar.X);
+				const float RawBoneWhip = FMath::Clamp((HandWhipUp / 28.0f) * 0.65f + (HandWhipFwd / 40.0f) * 0.35f, 0.0f, 1.0f);
+
+				float RecoveryEnvelope = bThrowingGrenadeNow ? 1.0f : 0.0f;
+				if (bThrowingGrenadeNow)
+				{
+					if (const UAnimInstance* ThirdPersonAnim = ThirdPersonMesh->GetAnimInstance())
+					{
+						if (const UAnimMontage* ActiveThrowMontage = ResolveGrenadeTossMontage())
+						{
+							const float MontageLength = ActiveThrowMontage->GetPlayLength();
+							if (MontageLength > KINDA_SMALL_NUMBER && ThirdPersonAnim->Montage_IsPlaying(ActiveThrowMontage))
+							{
+								const float NormPos = FMath::Clamp(
+									ThirdPersonAnim->Montage_GetPosition(ActiveThrowMontage) / MontageLength,
+									0.0f,
+									1.0f);
+								RecoveryEnvelope = 1.0f - FMath::SmoothStep(0.60f, 0.94f, NormPos);
+							}
+						}
+					}
+				}
+
+				TargetBoneWhipAlpha = RawBoneWhip * RecoveryEnvelope;
+			}
+		}
+
+		if (InDeltaTime > KINDA_SMALL_NUMBER)
+		{
+			CurrentGrenadeThrowWhipAlpha = FMath::FInterpTo(CurrentGrenadeThrowWhipAlpha, TargetBoneWhipAlpha, InDeltaTime, 16.0f);
+		}
+
+		const float WhipDrive = CurrentGrenadeThrowWhipAlpha * SmoothedGrenadeThrowAlpha;
+		const float CancelHeadBackwardX = FMath::Max(0.0f, -HeadFromPelvisDelta.X) * SmoothedGrenadeThrowAlpha;
+		const FVector DynamicBoneCharOffset(
+			CancelHeadBackwardX + (GrenadeThrowCameraLocationOffset.X * WhipDrive),
+			(HeadFromPelvisDelta.Y * (0.30f * GrenadeThrowBoneRotationScale) * SmoothedGrenadeThrowAlpha) + (GrenadeThrowCameraLocationOffset.Y * WhipDrive),
+			(FMath::Min(0.0f, HeadFromPelvisDelta.Z) * (0.30f * GrenadeThrowBoneRotationScale) * (1.0f - CurrentGrenadeThrowWhipAlpha) * SmoothedGrenadeThrowAlpha) +
+				(GrenadeThrowCameraLocationOffset.Z * WhipDrive));
+
+		const FRotator ControlYawRotation(0.0f, InOutCameraView.Rotation.Yaw, 0.0f);
+		ThrowCameraWorldOffset = ControlYawRotation.RotateVector(DynamicBoneCharOffset);
+
+		CameraDeltaRotation.Pitch += (AnimEyeRotDelta.Pitch * GrenadeThrowBoneRotationScale * SmoothedGrenadeThrowAlpha) +
+			(GrenadeThrowCameraPitchOffset * WhipDrive);
+		CameraDeltaRotation.Yaw += AnimEyeRotDelta.Yaw * (GrenadeThrowBoneRotationScale * 0.65f) * SmoothedGrenadeThrowAlpha;
+		CameraDeltaRotation.Roll += (AnimEyeRotDelta.Roll * GrenadeThrowBoneRotationScale * SmoothedGrenadeThrowAlpha) +
+			(GrenadeThrowCameraRollOffset * WhipDrive);
+	}
+
+	InOutCameraView.Location += BaseCamTransform.TransformVectorNoScale(CameraLocalStepOffset) + ThrowCameraWorldOffset;
 	InOutCameraView.Rotation.Pitch = FMath::ClampAngle(InOutCameraView.Rotation.Pitch + CameraDeltaRotation.Pitch, -89.0f, 89.0f);
 	InOutCameraView.Rotation.Yaw = FRotator::NormalizeAxis(InOutCameraView.Rotation.Yaw + CameraDeltaRotation.Yaw);
 	InOutCameraView.Rotation.Roll = FRotator::NormalizeAxis(InOutCameraView.Rotation.Roll + CameraDeltaRotation.Roll);
@@ -1670,6 +1904,13 @@ void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
 
 		HandLocalOffsetRotation.Pitch += CurrentWeaponRecoilPitch * HipFireHandWeight;
 		HandLocalOffsetRotation.Roll += CurrentWeaponRecoilRoll * HipFireHandWeight;
+
+		if (SmoothedGrenadeThrowAlpha > KINDA_SMALL_NUMBER)
+		{
+			const float HandThrowDrive = CurrentGrenadeThrowWhipAlpha * SmoothedGrenadeThrowAlpha * HipFireHandWeight;
+			HandLocalOffsetLocation += GrenadeThrowMeshOffsetLocation * HandThrowDrive;
+			HandLocalOffsetRotation += GrenadeThrowMeshOffsetRotation * HandThrowDrive;
+		}
 	}
 
 	if (CurrentWeaponRecoilKickback > KINDA_SMALL_NUMBER)
@@ -1715,6 +1956,9 @@ void AMyPlayerCharacter::ResetViewBobAndSwayState()
 	CurrentBreathRemaining = MaxHoldBreathDuration;
 	CurrentExhaustionPenaltyAlpha = 0.0f;
 	CurrentHoldBreathFocusAlpha = 0.0f;
+	CurrentGrenadeThrowCameraAlpha = 0.0f;
+	CurrentGrenadeThrowWhipAlpha = 0.0f;
+	bHasGrenadeThrowBoneBaseline = false;
 	CurrentLookSway = FVector2D::ZeroVector;
 	CurrentStrafeSwayRatio = 0.0f;
 	CurrentVerticalSwayRatio = 0.0f;

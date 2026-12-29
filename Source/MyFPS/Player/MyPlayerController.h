@@ -56,6 +56,7 @@ private:
 	void UnbindPlayerHUDFromWeapon();
 	void RefreshPlayerHUDAmmo();
 	void RefreshPlayerHUDFireMode();
+	void RefreshPlayerHUDGrenadeCount();
 	void RefreshPlayerHUDInteractionPrompt();
 	void RefreshPlayerHUDCrosshair();
 

@@ -45,6 +45,7 @@ public:
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	AMyFieldItem* FindBestInteractableFieldItem() const;
+	UAnimMontage* ResolveGrenadeTossMontage() const;
 	void TryAdvanceUnarmedCombo(const UAnimSequenceBase* InAnimation, int32 InMontageInstanceID);
 
 protected:
@@ -98,6 +99,7 @@ private:
 	void StopAimInput();
 	void ReloadInput();
 	void ToggleFireModeInput();
+	void ThrowGrenadeInput();
 	void InteractInput();
 	void InventoryInput();
 	void WeaponSlot1Input();
@@ -136,6 +138,36 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TObjectPtr<UAnimMontage> UnarmedAttackMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Grenade")
+	TObjectPtr<UAnimMontage> GrenadeTossMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow")
+	FVector GrenadeThrowCameraLocationOffset = FVector(6.0f, -1.0f, 6.5f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "-35.0", ClampMax = "25.0"))
+	float GrenadeThrowCameraPitchOffset = -6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "-15.0", ClampMax = "15.0"))
+	float GrenadeThrowCameraRollOffset = -0.8f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "0.0", ClampMax = "2.0"))
+	float GrenadeThrowBoneRotationScale = 0.30f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "-10.0", ClampMax = "20.0"))
+	float GrenadeThrowFieldOfViewOffset = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "-10.0", ClampMax = "25.0"))
+	float GrenadeThrowFirstPersonFOVOffset = 0.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow")
+	FVector GrenadeThrowMeshOffsetLocation = FVector(1.5f, 3.5f, 2.5f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow")
+	FRotator GrenadeThrowMeshOffsetRotation = FRotator(2.0f, 4.0f, 0.0f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow", meta = (ClampMin = "1.0"))
+	float GrenadeThrowCameraInterpSpeed = 12.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Sprint", meta = (ClampMin = "0.0", ClampMax = "25.0"))
 	float SprintFieldOfViewOffset = 6.0f;
@@ -310,6 +342,12 @@ private:
 	float CurrentExhaustionPenaltyAlpha = 0.0f;
 	float CurrentSprintCameraAlpha = 0.0f;
 	float CurrentSlideCameraAlpha = 0.0f;
+	float CurrentGrenadeThrowCameraAlpha = 0.0f;
+	float CurrentGrenadeThrowWhipAlpha = 0.0f;
+	bool bHasGrenadeThrowBoneBaseline = false;
+	FVector ThrowBaselineHeadFromPelvisChar = FVector::ZeroVector;
+	FRotator ThrowBaselineAnimEyeCharRot = FRotator::ZeroRotator;
+	FVector ThrowLowestHandFromChestChar = FVector::ZeroVector;
 	float CurrentFirstPersonCrouchOffsetZ = 0.0f;
 
 	double BreathSwayTime = 0.0;
