@@ -45,6 +45,25 @@ const FMyItemTableRowData* UMyInventoryComponent::FindItemRowData(int32 InInstan
 	return UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, FoundItem->ItemRowName);
 }
 
+int32 UMyInventoryComponent::GetItemCountByRowName(FName InItemRowName) const
+{
+	if (InItemRowName.IsNone())
+	{
+		return 0;
+	}
+
+	int32 TotalCount = 0;
+	for (const FMyInventoryItem& Entry : ItemArray)
+	{
+		if (Entry.IsValid() && Entry.ItemRowName == InItemRowName)
+		{
+			TotalCount += Entry.StackCount;
+		}
+	}
+
+	return TotalCount;
+}
+
 int32 UMyInventoryComponent::GetAmmoCountByWeaponType(const FGameplayTag& InWeaponTypeTag) const
 {
 	if (InWeaponTypeTag.IsValid() == false)
@@ -88,6 +107,35 @@ int32 UMyInventoryComponent::GetTotalThrowableCount() const
 	}
 
 	return TotalThrowableCount;
+}
+
+int32 UMyInventoryComponent::FindHighestPriorityThrowableItemId() const
+{
+	int32 BestInstanceId = INDEX_NONE;
+	int32 BestPriority = MAX_int32;
+
+	for (const FMyInventoryItem& Entry : ItemArray)
+	{
+		if (Entry.IsValid() == false)
+		{
+			continue;
+		}
+
+		const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, Entry.ItemRowName);
+		if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Throwable)
+		{
+			continue;
+		}
+
+		const int32 CandidatePriority = static_cast<int32>(ItemRowData->ThrowableData.AutoEquipPriority);
+		if (BestInstanceId == INDEX_NONE || CandidatePriority < BestPriority)
+		{
+			BestPriority = CandidatePriority;
+			BestInstanceId = Entry.InstanceId;
+		}
+	}
+
+	return BestInstanceId;
 }
 
 FMyInventoryItem* UMyInventoryComponent::FindMutableItemById(int32 InInstanceId)
@@ -207,6 +255,12 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 	}
 
 	OnRep_ItemArray();
+
+	if (ResultInstanceId != INDEX_NONE && ItemRowData->ItemType == EMyItemType::Throwable)
+	{
+		OnThrowableItemAdded.Broadcast(ResultInstanceId);
+	}
+
 	return ResultInstanceId;
 }
 
@@ -234,6 +288,42 @@ bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
 	else
 	{
 		ItemArray.RemoveAt(ItemIndex);
+	}
+
+	OnRep_ItemArray();
+	return true;
+}
+
+bool UMyInventoryComponent::ConsumeItemByRowName(FName InItemRowName, int32 InCount)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || InItemRowName.IsNone() || InCount <= 0)
+	{
+		return false;
+	}
+
+	if (GetItemCountByRowName(InItemRowName) < InCount)
+	{
+		return false;
+	}
+
+	int32 RemainingToConsume = InCount;
+	for (int32 ItemIndex = ItemArray.Num() - 1; ItemIndex >= 0 && RemainingToConsume > 0; --ItemIndex)
+	{
+		FMyInventoryItem& Entry = ItemArray[ItemIndex];
+		if (Entry.IsValid() == false || Entry.ItemRowName != InItemRowName)
+		{
+			continue;
+		}
+
+		const int32 ConsumeAmount = FMath::Min(Entry.StackCount, RemainingToConsume);
+		Entry.StackCount -= ConsumeAmount;
+		RemainingToConsume -= ConsumeAmount;
+
+		if (Entry.StackCount <= 0)
+		{
+			ItemArray.RemoveAt(ItemIndex);
+		}
 	}
 
 	OnRep_ItemArray();

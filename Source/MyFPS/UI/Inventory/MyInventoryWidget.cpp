@@ -29,6 +29,7 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 	BoundEquipmentComponent = InEquipmentComponent;
 
 	InitializeWeaponSlotWidgetArray();
+	InitializeThrowableSlotWidgetSet();
 
 	const TArray<FMyInventoryItem> EmptyItemArray;
 	const TArray<FMyInventoryItem>& ItemArray = InInventoryComponent ? InInventoryComponent->GetItemArray() : EmptyItemArray;
@@ -58,6 +59,7 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 			UMyInventoryListItemData* EntryData = NewObject<UMyInventoryListItemData>(this);
 			EntryData->Item = ItemEntry;
 			EntryData->AssignedSlotIndex = FindAssignedSlotForItem(ItemEntry.InstanceId);
+			EntryData->bIsEquippedThrowable = IsItemEquippedThrowable(ItemEntry.ItemRowName);
 			ItemList->AddItem(EntryData);
 
 			if (FirstValidEntry == nullptr)
@@ -99,6 +101,7 @@ void UMyInventoryWidget::RefreshInventoryState(UMyInventoryComponent* InInventor
 
 	RefreshSelectedItemDetails();
 	RefreshWeaponSlotCards();
+	RefreshThrowableSlotCard();
 }
 
 void UMyInventoryWidget::RefreshInventoryItems(UMyInventoryComponent* InInventoryComponent)
@@ -111,10 +114,12 @@ void UMyInventoryWidget::NativeConstruct()
 	Super::NativeConstruct();
 
 	InitializeWeaponSlotWidgetArray();
+	InitializeThrowableSlotWidgetSet();
 	BindWidgetEvents();
 
 	RefreshSelectedItemDetails();
 	RefreshWeaponSlotCards();
+	RefreshThrowableSlotCard();
 }
 
 void UMyInventoryWidget::NativeDestruct()
@@ -153,6 +158,11 @@ FReply UMyInventoryWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 		if (PressedKey == EKeys::Four || PressedKey == EKeys::NumPadFour)
 		{
 			TryAssignSelectedItemToSlot(3);
+			return FReply::Handled();
+		}
+		if (PressedKey == EKeys::Q)
+		{
+			TryAssignSelectedItemToThrowableSlot();
 			return FReply::Handled();
 		}
 	}
@@ -200,6 +210,42 @@ void UMyInventoryWidget::InitializeWeaponSlotWidgetArray()
 		{
 			SlotSet.SlotClearButton = Cast<UButton>(GetWidgetFromName(*FString::Printf(TEXT("SlotClearButton_%d"), DisplayNumber)));
 		}
+	}
+}
+
+void UMyInventoryWidget::InitializeThrowableSlotWidgetSet()
+{
+	if (ThrowableSlotWidgetSet.SlotBorder == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotBorder = Cast<UBorder>(GetWidgetFromName(TEXT("SlotBorder_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotAssignButton == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotAssignButton = Cast<UButton>(GetWidgetFromName(TEXT("SlotAssignButton_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotKeyBorder == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotKeyBorder = Cast<UBorder>(GetWidgetFromName(TEXT("SlotKeyBorder_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotKeyText == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotKeyText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SlotKeyText_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotIcon == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotIcon = Cast<UImage>(GetWidgetFromName(TEXT("SlotIcon_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotNameText == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotNameText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SlotNameText_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotStateText == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotStateText = Cast<UTextBlock>(GetWidgetFromName(TEXT("SlotStateText_Q")));
+	}
+	if (ThrowableSlotWidgetSet.SlotClearButton == nullptr)
+	{
+		ThrowableSlotWidgetSet.SlotClearButton = Cast<UButton>(GetWidgetFromName(TEXT("SlotClearButton_Q")));
 	}
 }
 
@@ -261,6 +307,15 @@ void UMyInventoryWidget::BindWidgetEvents()
 			WeaponSlotWidgetArray[3].SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnSlot4ClearButtonClicked);
 		}
 	}
+
+	if (ThrowableSlotWidgetSet.SlotAssignButton)
+	{
+		ThrowableSlotWidgetSet.SlotAssignButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnThrowableSlotAssignButtonClicked);
+	}
+	if (ThrowableSlotWidgetSet.SlotClearButton)
+	{
+		ThrowableSlotWidgetSet.SlotClearButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OnThrowableSlotClearButtonClicked);
+	}
 }
 
 void UMyInventoryWidget::UnbindWidgetEvents()
@@ -282,6 +337,15 @@ void UMyInventoryWidget::UnbindWidgetEvents()
 			SlotSet.SlotClearButton->OnClicked.RemoveAll(this);
 		}
 	}
+
+	if (ThrowableSlotWidgetSet.SlotAssignButton)
+	{
+		ThrowableSlotWidgetSet.SlotAssignButton->OnClicked.RemoveAll(this);
+	}
+	if (ThrowableSlotWidgetSet.SlotClearButton)
+	{
+		ThrowableSlotWidgetSet.SlotClearButton->OnClicked.RemoveAll(this);
+	}
 }
 
 void UMyInventoryWidget::OnItemListSelectionChanged(UObject* InSelectedItem)
@@ -296,6 +360,7 @@ void UMyInventoryWidget::OnItemListSelectionChanged(UObject* InSelectedItem)
 
 	RefreshSelectedItemDetails();
 	RefreshWeaponSlotCards();
+	RefreshThrowableSlotCard();
 }
 
 void UMyInventoryWidget::OnItemListClicked(UObject* InClickedItem)
@@ -401,8 +466,12 @@ void UMyInventoryWidget::RefreshSelectedItemDetails()
 		else if (RowData->ItemType == EMyItemType::Throwable)
 		{
 			const int32 MaxStack = FMath::Max(1, RowData->MaxStackCount);
+			const bool bEquippedInQ = IsItemEquippedThrowable(SelectedItem->ItemRowName);
+			const FString SlotStatus = bEquippedInQ
+				? FString(TEXT("Assigned to Slot [Q]"))
+				: FString(TEXT("Unassigned  •  Click [Q] Slot or Press [Q]"));
 			SelectedItemTypeText->SetText(FText::FromString(
-				FString::Printf(TEXT("Throwable  |  Quantity: x%d / %d  •  Press [Q] to Throw"), SelectedItem->StackCount, MaxStack)));
+				FString::Printf(TEXT("Throwable  |  Quantity: x%d / %d  |  %s"), SelectedItem->StackCount, MaxStack, *SlotStatus)));
 		}
 		else
 		{
@@ -561,6 +630,121 @@ void UMyInventoryWidget::RefreshWeaponSlotCards()
 	}
 }
 
+void UMyInventoryWidget::RefreshThrowableSlotCard()
+{
+	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
+	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
+	const FName ThrowableRowName = EquipmentComponent ? EquipmentComponent->GetThrowableSlotRowName() : NAME_None;
+	const FMyItemTableRowData* RowData = ThrowableRowName.IsNone() == false
+		? UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ThrowableRowName)
+		: nullptr;
+	const int32 OwnedCount = (InventoryComponent && ThrowableRowName.IsNone() == false)
+		? InventoryComponent->GetItemCountByRowName(ThrowableRowName)
+		: 0;
+
+	const FMyInventoryItem* SelectedItem = InventoryComponent ? InventoryComponent->FindItemById(SelectedItemInstanceId) : nullptr;
+	const bool bHasThrowable = (RowData != nullptr && OwnedCount > 0);
+	const bool bIsSelectedThrowableInSlot = (bHasThrowable && SelectedItem != nullptr && SelectedItem->ItemRowName == ThrowableRowName);
+	const bool bCanAssignSelected = IsSelectedItemAssignableThrowable();
+
+	if (ThrowableSlotWidgetSet.SlotKeyText)
+	{
+		ThrowableSlotWidgetSet.SlotKeyText->SetText(FText::FromString(TEXT("Q")));
+	}
+
+	if (bHasThrowable)
+	{
+		if (ThrowableSlotWidgetSet.SlotBorder)
+		{
+			const FLinearColor BorderColor = bIsSelectedThrowableInSlot
+				? FLinearColor(0.13f, 0.27f, 0.44f, 0.97f)
+				: FLinearColor(0.11f, 0.24f, 0.40f, 0.96f);
+			ThrowableSlotWidgetSet.SlotBorder->SetBrushColor(BorderColor);
+		}
+
+		if (ThrowableSlotWidgetSet.SlotKeyBorder)
+		{
+			ThrowableSlotWidgetSet.SlotKeyBorder->SetBrushColor(FLinearColor(0.22f, 0.54f, 0.90f, 1.0f));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotIcon)
+		{
+			UTexture2D* IconTexture = RowData->Icon.IsNull() == false ? RowData->Icon.LoadSynchronous() : nullptr;
+			if (IconTexture)
+			{
+				ThrowableSlotWidgetSet.SlotIcon->SetBrushFromTexture(IconTexture, true);
+				ThrowableSlotWidgetSet.SlotIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
+			}
+			else
+			{
+				ThrowableSlotWidgetSet.SlotIcon->SetVisibility(ESlateVisibility::Hidden);
+			}
+		}
+
+		if (ThrowableSlotWidgetSet.SlotNameText)
+		{
+			const FText EffectiveName = RowData->DisplayName.IsEmpty() == false
+				? RowData->DisplayName
+				: FText::FromName(ThrowableRowName);
+			ThrowableSlotWidgetSet.SlotNameText->SetText(EffectiveName);
+			ThrowableSlotWidgetSet.SlotNameText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.97f, 1.0f, 1.0f)));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotStateText)
+		{
+			ThrowableSlotWidgetSet.SlotStateText->SetText(FText::FromString(FString::Printf(TEXT("x%d   •   EQUIPPED"), OwnedCount)));
+			ThrowableSlotWidgetSet.SlotStateText->SetColorAndOpacity(FSlateColor(FLinearColor(0.48f, 0.80f, 1.0f, 1.0f)));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotClearButton)
+		{
+			ThrowableSlotWidgetSet.SlotClearButton->SetVisibility(ESlateVisibility::Visible);
+		}
+	}
+	else
+	{
+		if (ThrowableSlotWidgetSet.SlotBorder)
+		{
+			ThrowableSlotWidgetSet.SlotBorder->SetBrushColor(FLinearColor(0.05f, 0.06f, 0.09f, 0.86f));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotKeyBorder)
+		{
+			ThrowableSlotWidgetSet.SlotKeyBorder->SetBrushColor(FLinearColor(0.11f, 0.14f, 0.19f, 0.90f));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotIcon)
+		{
+			ThrowableSlotWidgetSet.SlotIcon->SetVisibility(ESlateVisibility::Hidden);
+		}
+
+		if (ThrowableSlotWidgetSet.SlotNameText)
+		{
+			ThrowableSlotWidgetSet.SlotNameText->SetText(LOCTEXT("EmptyThrowableSlotTitle", "Empty Throwable Slot"));
+			ThrowableSlotWidgetSet.SlotNameText->SetColorAndOpacity(FSlateColor(FLinearColor(0.48f, 0.54f, 0.62f, 1.0f)));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotStateText)
+		{
+			if (bCanAssignSelected)
+			{
+				ThrowableSlotWidgetSet.SlotStateText->SetText(
+					LOCTEXT("AssignSelectedThrowableHint", "Click or press [Q] to assign selected throwable"));
+			}
+			else
+			{
+				ThrowableSlotWidgetSet.SlotStateText->SetText(LOCTEXT("EmptyThrowableSlotUnassigned", "Unassigned"));
+			}
+			ThrowableSlotWidgetSet.SlotStateText->SetColorAndOpacity(FSlateColor(FLinearColor(0.42f, 0.48f, 0.56f, 1.0f)));
+		}
+
+		if (ThrowableSlotWidgetSet.SlotClearButton)
+		{
+			ThrowableSlotWidgetSet.SlotClearButton->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
+
 void UMyInventoryWidget::TryAssignSelectedItemToSlot(int32 InSlotIndex)
 {
 	UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
@@ -580,6 +764,25 @@ void UMyInventoryWidget::ClearWeaponSlot(int32 InSlotIndex)
 	}
 }
 
+void UMyInventoryWidget::TryAssignSelectedItemToThrowableSlot()
+{
+	UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
+	if (EquipmentComponent == nullptr || IsSelectedItemAssignableThrowable() == false)
+	{
+		return;
+	}
+
+	EquipmentComponent->RequestAssignThrowableToSlot(SelectedItemInstanceId);
+}
+
+void UMyInventoryWidget::ClearThrowableSlot()
+{
+	if (UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get())
+	{
+		EquipmentComponent->RequestClearThrowableSlot();
+	}
+}
+
 int32 UMyInventoryWidget::FindAssignedSlotForItem(int32 InItemInstanceId) const
 {
 	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
@@ -592,6 +795,14 @@ int32 UMyInventoryWidget::FindAssignedSlotForItem(int32 InItemInstanceId) const
 	return WeaponSlotArray.IndexOfByKey(InItemInstanceId);
 }
 
+bool UMyInventoryWidget::IsItemEquippedThrowable(FName InItemRowName) const
+{
+	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
+	return EquipmentComponent != nullptr &&
+		InItemRowName.IsNone() == false &&
+		EquipmentComponent->GetThrowableSlotRowName() == InItemRowName;
+}
+
 bool UMyInventoryWidget::IsSelectedItemAssignableWeapon() const
 {
 	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
@@ -602,6 +813,18 @@ bool UMyInventoryWidget::IsSelectedItemAssignableWeapon() const
 
 	const FMyItemTableRowData* RowData = InventoryComponent->FindItemRowData(SelectedItemInstanceId);
 	return RowData != nullptr && RowData->ItemType == EMyItemType::Weapon && RowData->WeaponData.WeaponClass != nullptr;
+}
+
+bool UMyInventoryWidget::IsSelectedItemAssignableThrowable() const
+{
+	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
+	if (InventoryComponent == nullptr || SelectedItemInstanceId == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const FMyItemTableRowData* RowData = InventoryComponent->FindItemRowData(SelectedItemInstanceId);
+	return RowData != nullptr && RowData->ItemType == EMyItemType::Throwable;
 }
 
 void UMyInventoryWidget::OnSlot1AssignButtonClicked()
@@ -642,6 +865,16 @@ void UMyInventoryWidget::OnSlot3ClearButtonClicked()
 void UMyInventoryWidget::OnSlot4ClearButtonClicked()
 {
 	ClearWeaponSlot(3);
+}
+
+void UMyInventoryWidget::OnThrowableSlotAssignButtonClicked()
+{
+	TryAssignSelectedItemToThrowableSlot();
+}
+
+void UMyInventoryWidget::OnThrowableSlotClearButtonClicked()
+{
+	ClearThrowableSlot();
 }
 
 #undef LOCTEXT_NAMESPACE

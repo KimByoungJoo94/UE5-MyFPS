@@ -32,9 +32,11 @@ void UMyPlayerHUDWidget::UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InF
 	RefreshFireModeWidgets();
 }
 
-void UMyPlayerHUDWidget::UpdateGrenadeCount(int32 InGrenadeCount)
+void UMyPlayerHUDWidget::UpdateThrowable(bool bInHasThrowable, const FText& InThrowableName, int32 InThrowableCount)
 {
-	CachedGrenadeCount = FMath::Max(0, InGrenadeCount);
+	bCachedHasThrowable = bInHasThrowable;
+	CachedThrowableName = bInHasThrowable ? InThrowableName : FText::GetEmpty();
+	CachedGrenadeCount = bInHasThrowable ? FMath::Max(0, InThrowableCount) : 0;
 
 	RefreshGrenadeWidgets();
 }
@@ -137,11 +139,19 @@ void UMyPlayerHUDWidget::RefreshGrenadeWidgets()
 		GrenadeContainer->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 
+	if (GrenadeLabel)
+	{
+		const FString LabelString = (bCachedHasThrowable && CachedThrowableName.IsEmpty() == false)
+			? FString::Printf(TEXT("%s [Q]"), *CachedThrowableName.ToString().ToUpper())
+			: FString(TEXT("THROW [Q]"));
+		GrenadeLabel->SetText(FText::FromString(LabelString));
+	}
+
 	if (GrenadeCountText)
 	{
 		GrenadeCountText->SetText(FText::AsNumber(CachedGrenadeCount));
 
-		const FLinearColor CountColor = (CachedGrenadeCount <= 0)
+		const FLinearColor CountColor = (bCachedHasThrowable == false || CachedGrenadeCount <= 0)
 			? FLinearColor(0.55f, 0.60f, 0.68f, 1.0f)
 			: FLinearColor::White;
 		GrenadeCountText->SetColorAndOpacity(FSlateColor(CountColor));

@@ -18,7 +18,7 @@ public:
 	void UpdateHealth(float InCurrentHealth, float InMaxHealth);
 	void UpdateAmmo(bool bInHasWeapon, int32 InCurrentAmmo, int32 InReserveAmmo);
 	void UpdateFireMode(bool bInHasWeapon, EMyWeaponFireMode InFireMode);
-	void UpdateGrenadeCount(int32 InGrenadeCount);
+	void UpdateThrowable(bool bInHasThrowable, const FText& InThrowableName, int32 InThrowableCount);
 	void UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText);
 	void UpdateCrosshair(bool bInVisible, float InOpacity = 1.0f);
 
@@ -55,6 +55,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UWidget> GrenadeContainer;
 
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> GrenadeLabel;
+
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> GrenadeCountText;
 
@@ -71,6 +74,8 @@ private:
 	int32 CachedCurrentAmmo = 0;
 	int32 CachedReserveAmmo = 0;
 	EMyWeaponFireMode CachedFireMode{};
+	bool bCachedHasThrowable = false;
+	FText CachedThrowableName;
 	int32 CachedGrenadeCount = 0;
 	bool bCachedInteractionVisible = false;
 	FText CachedInteractionText;

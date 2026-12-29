@@ -32,6 +32,10 @@ void UMyEquipmentComponent::BeginPlay()
 			BoundInventoryComponent = InventoryComponent;
 			InventoryWeaponAddedHandle = InventoryComponent->OnWeaponItemAdded.AddUObject(
 				this, &ThisClass::OnInventoryWeaponAdded);
+			InventoryThrowableAddedHandle = InventoryComponent->OnThrowableItemAdded.AddUObject(
+				this, &ThisClass::OnInventoryThrowableAdded);
+			ServerInventoryChangedHandle = InventoryComponent->OnInventoryChanged.AddUObject(
+				this, &ThisClass::OnServerInventoryChanged);
 		}
 	}
 }
@@ -44,8 +48,18 @@ void UMyEquipmentComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		{
 			InventoryComponent->OnWeaponItemAdded.Remove(InventoryWeaponAddedHandle);
 		}
+		if (InventoryThrowableAddedHandle.IsValid())
+		{
+			InventoryComponent->OnThrowableItemAdded.Remove(InventoryThrowableAddedHandle);
+		}
+		if (ServerInventoryChangedHandle.IsValid())
+		{
+			InventoryComponent->OnInventoryChanged.Remove(ServerInventoryChangedHandle);
+		}
 	}
 	InventoryWeaponAddedHandle.Reset();
+	InventoryThrowableAddedHandle.Reset();
+	ServerInventoryChangedHandle.Reset();
 	BoundInventoryComponent.Reset();
 
 	const AActor* OwnerActor = GetOwner();
@@ -63,6 +77,7 @@ void UMyEquipmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 
 	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, WeaponSlotArray, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, ActiveSlotIndex, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UMyEquipmentComponent, ThrowableSlotRowName, COND_OwnerOnly);
 	DOREPLIFETIME(UMyEquipmentComponent, EquippedWeapon);
 }
 
@@ -211,6 +226,97 @@ void UMyEquipmentComponent::ServerAssignItemToSlot_Implementation(int32 InSlotIn
 void UMyEquipmentComponent::ServerClearSlot_Implementation(int32 InSlotIndex)
 {
 	ClearSlot(InSlotIndex);
+}
+
+bool UMyEquipmentComponent::AssignThrowableToSlot(int32 InItemInstanceId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false || InItemInstanceId == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
+	const FMyInventoryItem* InventoryItem = InventoryComponent ? InventoryComponent->FindItemById(InItemInstanceId) : nullptr;
+	const FMyItemTableRowData* ItemRowData = InventoryComponent ? InventoryComponent->FindItemRowData(InItemInstanceId) : nullptr;
+	if (InventoryItem == nullptr || InventoryItem->IsValid() == false ||
+		ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Throwable)
+	{
+		return false;
+	}
+
+	if (ThrowableSlotRowName == InventoryItem->ItemRowName)
+	{
+		return true;
+	}
+
+	ThrowableSlotRowName = InventoryItem->ItemRowName;
+	OnRep_ThrowableSlotRowName();
+	return true;
+}
+
+bool UMyEquipmentComponent::ClearThrowableSlot()
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return false;
+	}
+
+	if (ThrowableSlotRowName.IsNone())
+	{
+		return true;
+	}
+
+	ThrowableSlotRowName = NAME_None;
+	OnRep_ThrowableSlotRowName();
+	return true;
+}
+
+void UMyEquipmentComponent::RequestAssignThrowableToSlot(int32 InItemInstanceId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || InItemInstanceId == INDEX_NONE)
+	{
+		return;
+	}
+
+	if (OwnerActor->HasAuthority())
+	{
+		AssignThrowableToSlot(InItemInstanceId);
+	}
+	else
+	{
+		ServerAssignThrowableToSlot(InItemInstanceId);
+	}
+}
+
+void UMyEquipmentComponent::RequestClearThrowableSlot()
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr)
+	{
+		return;
+	}
+
+	if (OwnerActor->HasAuthority())
+	{
+		ClearThrowableSlot();
+	}
+	else
+	{
+		ServerClearThrowableSlot();
+	}
+}
+
+void UMyEquipmentComponent::ServerAssignThrowableToSlot_Implementation(int32 InItemInstanceId)
+{
+	AssignThrowableToSlot(InItemInstanceId);
+}
+
+void UMyEquipmentComponent::ServerClearThrowableSlot_Implementation()
+{
+	ClearThrowableSlot();
 }
 
 void UMyEquipmentComponent::ServerActivateSlot_Implementation(int32 InSlotIndex)
@@ -417,6 +523,11 @@ void UMyEquipmentComponent::OnRep_ActiveSlotIndex()
 	OnWeaponSlotArrayChanged.Broadcast();
 }
 
+void UMyEquipmentComponent::OnRep_ThrowableSlotRowName()
+{
+	OnWeaponSlotArrayChanged.Broadcast();
+}
+
 void UMyEquipmentComponent::OnInventoryWeaponAdded(int32 InItemInstanceId)
 {
 	const int32 EmptySlotIndex = FindFirstEmptySlot();
@@ -428,6 +539,40 @@ void UMyEquipmentComponent::OnInventoryWeaponAdded(int32 InItemInstanceId)
 	if (AssignItemToSlot(EmptySlotIndex, InItemInstanceId) && ActiveSlotIndex == INDEX_NONE && EquippedWeapon == nullptr)
 	{
 		RequestActivateSlot(EmptySlotIndex);
+	}
+}
+
+void UMyEquipmentComponent::OnInventoryThrowableAdded(int32 InItemInstanceId)
+{
+	if (ThrowableSlotRowName.IsNone() == false)
+	{
+		return;
+	}
+
+	AssignThrowableToSlot(InItemInstanceId);
+}
+
+void UMyEquipmentComponent::OnServerInventoryChanged()
+{
+	if (ThrowableSlotRowName.IsNone())
+	{
+		return;
+	}
+
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
+	if (InventoryComponent == nullptr)
+	{
+		ClearThrowableSlot();
+		return;
+	}
+
+	if (InventoryComponent->GetItemCountByRowName(ThrowableSlotRowName) <= 0)
+	{
+		const int32 NextThrowableId = InventoryComponent->FindHighestPriorityThrowableItemId();
+		if (NextThrowableId == INDEX_NONE || AssignThrowableToSlot(NextThrowableId) == false)
+		{
+			ClearThrowableSlot();
+		}
 	}
 }
 

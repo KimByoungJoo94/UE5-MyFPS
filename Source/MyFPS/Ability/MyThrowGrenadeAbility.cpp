@@ -1,17 +1,18 @@
 #include "Ability/MyThrowGrenadeAbility.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
-#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "CollisionQueryParams.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Math/RotationMatrix.h"
 
 #include "Character/MyCharacter.h"
 #include "Character/MyPlayerCharacter.h"
 #include "Common/MyGameplayTags.h"
+#include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
 #include "Data/DataTable/MyItemTableRowData.h"
 #include "Subsystem/MyGameDataSubsystem.h"
@@ -58,27 +59,21 @@ void UMyThrowGrenadeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 		return;
 	}
 
-	bReleaseHandled = false;
+	bSpawnNotifyHandled = false;
+	bThrowNotifyHandled = false;
+	LockedThrowableRowName = NAME_None;
+	HeldGrenadeProjectile.Reset();
 	PlayingFirstPersonMontage.Reset();
 
 	const AMyPlayerCharacter* PlayerCharacter = Cast<AMyPlayerCharacter>(AvatarCharacter);
 	UAnimMontage* ThrowMontage = PlayerCharacter ? PlayerCharacter->ResolveGrenadeTossMontage() : nullptr;
 	if (ThrowMontage == nullptr)
 	{
-		TryConsumeAndSpawnGrenade();
+		OnAnimNotifySpawnGrenade();
+		OnAnimNotifyThrowGrenade();
 		const bool bReplicateEndAbility = ActorInfo->IsNetAuthority();
 		EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, false);
 		return;
-	}
-
-	if (UAbilityTask_WaitDelay* ReleaseDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, SpawnDelaySeconds))
-	{
-		ReleaseDelayTask->OnFinish.AddDynamic(this, &ThisClass::OnReleaseDelayTaskFinished);
-		ReleaseDelayTask->ReadyForActivation();
-	}
-	else
-	{
-		TryConsumeAndSpawnGrenade();
 	}
 
 	if (ActorInfo->IsLocallyControlled())
@@ -104,7 +99,8 @@ void UMyThrowGrenadeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 		return;
 	}
 
-	TryConsumeAndSpawnGrenade();
+	OnAnimNotifySpawnGrenade();
+	OnAnimNotifyThrowGrenade();
 	const bool bReplicateEndAbility = ActorInfo->IsNetAuthority();
 	EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, false);
 }
@@ -123,6 +119,8 @@ void UMyThrowGrenadeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 			this, &ThisClass::EndAbility, Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled));
 		return;
 	}
+
+	CleanupUnlaunchedHeldGrenade();
 
 	if (bWasCancelled && ActorInfo && ActorInfo->IsLocallyControlled())
 	{
@@ -145,14 +143,147 @@ void UMyThrowGrenadeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 	}
 
 	PlayingFirstPersonMontage.Reset();
-	bReleaseHandled = false;
+	HeldGrenadeProjectile.Reset();
+	LockedThrowableRowName = NAME_None;
+	bSpawnNotifyHandled = false;
+	bThrowNotifyHandled = false;
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UMyThrowGrenadeAbility::OnReleaseDelayTaskFinished()
+void UMyThrowGrenadeAbility::OnAnimNotifySpawnGrenade()
 {
-	TryConsumeAndSpawnGrenade();
+	if (bSpawnNotifyHandled || bThrowNotifyHandled || CurrentActorInfo == nullptr)
+	{
+		return;
+	}
+
+	bSpawnNotifyHandled = true;
+
+	if (CurrentActorInfo->IsNetAuthority() == false)
+	{
+		return;
+	}
+
+	AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(CurrentActorInfo->AvatarActor.Get());
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(CurrentActorInfo);
+	const UMyEquipmentComponent* EquipmentComponent = AvatarCharacter
+		? AvatarCharacter->FindComponentByClass<UMyEquipmentComponent>()
+		: nullptr;
+	if (IsValid(AvatarCharacter) == false || AvatarCharacter->IsAlive() == false ||
+		InventoryComponent == nullptr || EquipmentComponent == nullptr)
+	{
+		return;
+	}
+
+	const FName EquippedRowName = EquipmentComponent->GetThrowableSlotRowName();
+	if (EquippedRowName.IsNone() || InventoryComponent->GetItemCountByRowName(EquippedRowName) <= 0)
+	{
+		return;
+	}
+
+	UWorld* World = AvatarCharacter->GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+
+	LockedThrowableRowName = EquippedRowName;
+	const TSubclassOf<AMyGrenadeProjectile> ProjectileClass = ResolveThrowableProjectileClass(AvatarCharacter, EquippedRowName);
+
+	FTransform SpawnTransform = AvatarCharacter->GetActorTransform();
+	if (const USkeletalMeshComponent* ThirdPersonMesh = AvatarCharacter->GetMesh())
+	{
+		const FName HandSocketName(TEXT("HandGrip_L"));
+		if (ThirdPersonMesh->DoesSocketExist(HandSocketName))
+		{
+			SpawnTransform = ThirdPersonMesh->GetSocketTransform(HandSocketName);
+		}
+	}
+
+	AMyGrenadeProjectile* SpawnedProjectile = World->SpawnActorDeferred<AMyGrenadeProjectile>(
+		ProjectileClass,
+		SpawnTransform,
+		AvatarCharacter,
+		AvatarCharacter,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (SpawnedProjectile)
+	{
+		SpawnedProjectile->InitializeHeldInHand(AvatarCharacter, EquippedRowName);
+		SpawnedProjectile->FinishSpawning(SpawnTransform);
+		HeldGrenadeProjectile = SpawnedProjectile;
+	}
+}
+
+void UMyThrowGrenadeAbility::OnAnimNotifyThrowGrenade()
+{
+	if (bThrowNotifyHandled || CurrentActorInfo == nullptr)
+	{
+		return;
+	}
+
+	bThrowNotifyHandled = true;
+
+	if (CurrentActorInfo->IsNetAuthority() == false)
+	{
+		return;
+	}
+
+	AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(CurrentActorInfo->AvatarActor.Get());
+	UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(CurrentActorInfo);
+	const UMyEquipmentComponent* EquipmentComponent = AvatarCharacter
+		? AvatarCharacter->FindComponentByClass<UMyEquipmentComponent>()
+		: nullptr;
+	if (IsValid(AvatarCharacter) == false || AvatarCharacter->IsAlive() == false ||
+		InventoryComponent == nullptr || EquipmentComponent == nullptr)
+	{
+		CleanupUnlaunchedHeldGrenade();
+		return;
+	}
+
+	const FName TargetRowName = LockedThrowableRowName.IsNone() == false
+		? LockedThrowableRowName
+		: EquipmentComponent->GetThrowableSlotRowName();
+	if (TargetRowName.IsNone() || InventoryComponent->ConsumeItemByRowName(TargetRowName, 1) == false)
+	{
+		CleanupUnlaunchedHeldGrenade();
+		return;
+	}
+
+	FVector LaunchLocation = AvatarCharacter->GetActorLocation();
+	FVector LaunchDirection = AvatarCharacter->GetControlRotation().Vector();
+	ComputeCrosshairThrowBallistics(AvatarCharacter, LaunchLocation, LaunchDirection);
+
+	if (AMyGrenadeProjectile* ExistingHeldProjectile = HeldGrenadeProjectile.Get())
+	{
+		if (IsValid(ExistingHeldProjectile))
+		{
+			ExistingHeldProjectile->LaunchFromHand(LaunchLocation, LaunchDirection, AvatarCharacter);
+			HeldGrenadeProjectile.Reset();
+			return;
+		}
+	}
+
+	UWorld* World = AvatarCharacter->GetWorld();
+	if (World == nullptr)
+	{
+		return;
+	}
+
+	const TSubclassOf<AMyGrenadeProjectile> ProjectileClass = ResolveThrowableProjectileClass(AvatarCharacter, TargetRowName);
+	const FTransform SpawnTransform(LaunchDirection.Rotation(), LaunchLocation);
+	AMyGrenadeProjectile* FallbackProjectile = World->SpawnActorDeferred<AMyGrenadeProjectile>(
+		ProjectileClass,
+		SpawnTransform,
+		AvatarCharacter,
+		AvatarCharacter,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (FallbackProjectile)
+	{
+		FallbackProjectile->InitializeHeldInHand(AvatarCharacter, TargetRowName);
+		FallbackProjectile->FinishSpawning(SpawnTransform);
+		FallbackProjectile->LaunchFromHand(LaunchLocation, LaunchDirection, AvatarCharacter);
+	}
 }
 
 void UMyThrowGrenadeAbility::OnMontageTaskCompleted()
@@ -162,7 +293,11 @@ void UMyThrowGrenadeAbility::OnMontageTaskCompleted()
 		return;
 	}
 
-	TryConsumeAndSpawnGrenade();
+	// 노티파이가 프레임 스킵 등으로 누락되었을 때 손에 생성된 투척물이 남아 있으면 안전하게 발사 처리한다.
+	if (bThrowNotifyHandled == false && HeldGrenadeProjectile.IsValid())
+	{
+		OnAnimNotifyThrowGrenade();
+	}
 
 	const bool bReplicateEndAbility = CurrentActorInfo->IsNetAuthority();
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, bReplicateEndAbility, false);
@@ -179,58 +314,46 @@ void UMyThrowGrenadeAbility::OnMontageTaskCancelled()
 	EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, bReplicateEndAbility, true);
 }
 
-void UMyThrowGrenadeAbility::TryConsumeAndSpawnGrenade()
+TSubclassOf<AMyGrenadeProjectile> UMyThrowGrenadeAbility::ResolveThrowableProjectileClass(
+	const AMyCharacter* InAvatarCharacter, FName InThrowableRowName) const
 {
-	if (bReleaseHandled || CurrentActorInfo == nullptr)
+	if (InAvatarCharacter && InThrowableRowName.IsNone() == false)
+	{
+		if (const FMyItemTableRowData* RowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(InAvatarCharacter, InThrowableRowName))
+		{
+			if (RowData->ThrowableData.ProjectileClass != nullptr)
+			{
+				return RowData->ThrowableData.ProjectileClass;
+			}
+		}
+	}
+
+	return AMyGrenadeProjectile::StaticClass();
+}
+
+void UMyThrowGrenadeAbility::ComputeCrosshairThrowBallistics(
+	const AMyCharacter* InAvatarCharacter, FVector& OutLaunchLocation, FVector& OutLaunchDirection) const
+{
+	if (IsValid(InAvatarCharacter) == false)
 	{
 		return;
 	}
 
-	bReleaseHandled = true;
-
-	if (CurrentActorInfo->IsNetAuthority() == false)
-	{
-		return;
-	}
-
-	AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(CurrentActorInfo->AvatarActor.Get());
-	UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(CurrentActorInfo);
-	if (IsValid(AvatarCharacter) == false || AvatarCharacter->IsAlive() == false || InventoryComponent == nullptr)
-	{
-		return;
-	}
-
-	FName ConsumedRowName = NAME_None;
-	if (InventoryComponent->ConsumeFirstThrowable(ConsumedRowName) == false)
-	{
-		// 수류탄이 0개일 때는 몽타주만 재생하고 투사체는 생성하지 않는다.
-		return;
-	}
-
-	UWorld* World = AvatarCharacter->GetWorld();
+	const UWorld* World = InAvatarCharacter->GetWorld();
 	if (World == nullptr)
 	{
 		return;
 	}
 
-	TSubclassOf<AMyGrenadeProjectile> ProjectileClass = AMyGrenadeProjectile::StaticClass();
-	if (const FMyItemTableRowData* RowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(AvatarCharacter, ConsumedRowName))
-	{
-		if (RowData->ThrowableData.ProjectileClass != nullptr)
-		{
-			ProjectileClass = RowData->ThrowableData.ProjectileClass;
-		}
-	}
-
-	FVector ViewLocation = AvatarCharacter->GetActorLocation();
-	FRotator ViewRotation = AvatarCharacter->GetControlRotation();
-	if (const APlayerController* PlayerController = AvatarCharacter->GetController<APlayerController>())
+	FVector ViewLocation = InAvatarCharacter->GetActorLocation();
+	FRotator ViewRotation = InAvatarCharacter->GetControlRotation();
+	if (const APlayerController* PlayerController = InAvatarCharacter->GetController<APlayerController>())
 	{
 		PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
 	}
 	else
 	{
-		AvatarCharacter->GetActorEyesViewPoint(ViewLocation, ViewRotation);
+		InAvatarCharacter->GetActorEyesViewPoint(ViewLocation, ViewRotation);
 	}
 
 	const FRotationMatrix ViewMatrix(ViewRotation);
@@ -238,40 +361,61 @@ void UMyThrowGrenadeAbility::TryConsumeAndSpawnGrenade()
 	const FVector RightVector = ViewMatrix.GetUnitAxis(EAxis::Y);
 	const FVector UpVector = ViewMatrix.GetUnitAxis(EAxis::Z);
 
-	const FVector DesiredSpawnLocation = ViewLocation + (ForwardVector * 45.0f) - (RightVector * 14.0f) - (UpVector * 10.0f);
-	FVector FinalSpawnLocation = DesiredSpawnLocation;
+	const FVector DesiredLaunchLocation = ViewLocation + (ForwardVector * 44.0f) - (RightVector * 10.0f) - (UpVector * 6.0f);
+	OutLaunchLocation = DesiredLaunchLocation;
 
-	FCollisionQueryParams SafeSpawnTraceParams(SCENE_QUERY_STAT(GrenadeSpawnClearance), false, AvatarCharacter);
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(GrenadeThrowBallistics), false, InAvatarCharacter);
+	if (const AMyGrenadeProjectile* HeldProjectile = HeldGrenadeProjectile.Get())
+	{
+		TraceParams.AddIgnoredActor(HeldProjectile);
+	}
+
 	FHitResult SpawnClearanceHit;
 	if (World->SweepSingleByChannel(
 			SpawnClearanceHit,
 			ViewLocation,
-			DesiredSpawnLocation,
+			DesiredLaunchLocation,
 			FQuat::Identity,
 			ECC_Visibility,
 			FCollisionShape::MakeSphere(8.0f),
-			SafeSpawnTraceParams))
+			TraceParams))
 	{
-		FinalSpawnLocation = SpawnClearanceHit.Location - (ForwardVector * 4.0f);
+		OutLaunchLocation = SpawnClearanceHit.Location - (ForwardVector * 4.0f);
 	}
 
-	FRotator LaunchRotation = ViewRotation;
+	const float SafeAimTraceDistance = FMath::Max(MinAimConvergenceDistance, CrosshairAimTraceDistance);
+	const FVector AimTraceEnd = ViewLocation + (ForwardVector * SafeAimTraceDistance);
+	FVector AimPoint = AimTraceEnd;
+
+	FHitResult AimHit;
+	if (World->LineTraceSingleByChannel(AimHit, ViewLocation, AimTraceEnd, ECC_Visibility, TraceParams))
+	{
+		const float HitDistance = FVector::Dist(ViewLocation, AimHit.ImpactPoint);
+		AimPoint = (HitDistance >= MinAimConvergenceDistance)
+			? AimHit.ImpactPoint
+			: (ViewLocation + ForwardVector * MinAimConvergenceDistance);
+	}
+
+	const FVector DirectionToAimPoint = (AimPoint - OutLaunchLocation).GetSafeNormal();
+	FRotator LaunchRotation = DirectionToAimPoint.IsNearlyZero() ? ViewRotation : DirectionToAimPoint.Rotation();
 	LaunchRotation.Pitch = FMath::ClampAngle(LaunchRotation.Pitch + ThrowUpwardPitchOffset, -85.0f, 85.0f);
-	const FVector ThrowDirection = LaunchRotation.Vector().GetSafeNormal();
+	OutLaunchDirection = LaunchRotation.Vector().GetSafeNormal();
+}
 
-	const FTransform SpawnTransform(LaunchRotation, FinalSpawnLocation);
-	AMyGrenadeProjectile* SpawnedProjectile = World->SpawnActorDeferred<AMyGrenadeProjectile>(
-		ProjectileClass,
-		SpawnTransform,
-		AvatarCharacter,
-		AvatarCharacter,
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-
-	if (SpawnedProjectile)
+void UMyThrowGrenadeAbility::CleanupUnlaunchedHeldGrenade()
+{
+	if (CurrentActorInfo && CurrentActorInfo->IsNetAuthority())
 	{
-		SpawnedProjectile->InitializeThrow(ThrowDirection, AvatarCharacter);
-		SpawnedProjectile->FinishSpawning(SpawnTransform);
+		if (AMyGrenadeProjectile* UnlaunchedProjectile = HeldGrenadeProjectile.Get())
+		{
+			if (IsValid(UnlaunchedProjectile) && UnlaunchedProjectile->IsLaunched() == false)
+			{
+				UnlaunchedProjectile->Destroy();
+			}
+		}
 	}
+
+	HeldGrenadeProjectile.Reset();
 }
 
 UMyInventoryComponent* UMyThrowGrenadeAbility::ResolveInventoryComponent(const FGameplayAbilityActorInfo* InActorInfo) const

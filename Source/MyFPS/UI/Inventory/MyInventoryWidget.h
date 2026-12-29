@@ -62,6 +62,7 @@ protected:
 
 private:
 	void InitializeWeaponSlotWidgetArray();
+	void InitializeThrowableSlotWidgetSet();
 	void BindWidgetEvents();
 	void UnbindWidgetEvents();
 
@@ -70,11 +71,16 @@ private:
 
 	void RefreshSelectedItemDetails();
 	void RefreshWeaponSlotCards();
+	void RefreshThrowableSlotCard();
 
 	void TryAssignSelectedItemToSlot(int32 InSlotIndex);
 	void ClearWeaponSlot(int32 InSlotIndex);
+	void TryAssignSelectedItemToThrowableSlot();
+	void ClearThrowableSlot();
 	int32 FindAssignedSlotForItem(int32 InItemInstanceId) const;
+	bool IsItemEquippedThrowable(FName InItemRowName) const;
 	bool IsSelectedItemAssignableWeapon() const;
+	bool IsSelectedItemAssignableThrowable() const;
 
 	UFUNCTION()
 	void OnSlot1AssignButtonClicked();
@@ -100,6 +106,12 @@ private:
 	UFUNCTION()
 	void OnSlot4ClearButtonClicked();
 
+	UFUNCTION()
+	void OnThrowableSlotAssignButtonClicked();
+
+	UFUNCTION()
+	void OnThrowableSlotClearButtonClicked();
+
 protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UListView> ItemList;
@@ -122,6 +134,9 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TArray<FMyWeaponSlotWidgetSet> WeaponSlotWidgetArray;
+
+	UPROPERTY(Transient)
+	FMyWeaponSlotWidgetSet ThrowableSlotWidgetSet;
 
 	TWeakObjectPtr<UMyInventoryComponent> BoundInventoryComponent;
 	TWeakObjectPtr<UMyEquipmentComponent> BoundEquipmentComponent;

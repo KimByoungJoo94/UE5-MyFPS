@@ -28,12 +28,18 @@ public:
 	AMyWeapon* GetEquippedWeapon() const { return EquippedWeapon; }
 	const TArray<int32>& GetWeaponSlotArray() const { return WeaponSlotArray; }
 	int32 GetActiveSlotIndex() const { return ActiveSlotIndex; }
+	FName GetThrowableSlotRowName() const { return ThrowableSlotRowName; }
+	bool HasEquippedThrowable() const { return ThrowableSlotRowName.IsNone() == false; }
 	int32 FindFirstEmptySlot() const;
 
 	bool AssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId);
 	bool ClearSlot(int32 InSlotIndex);
 	void RequestAssignItemToSlot(int32 InSlotIndex, int32 InItemInstanceId);
 	void RequestClearSlot(int32 InSlotIndex);
+	bool AssignThrowableToSlot(int32 InItemInstanceId);
+	bool ClearThrowableSlot();
+	void RequestAssignThrowableToSlot(int32 InItemInstanceId);
+	void RequestClearThrowableSlot();
 	bool ActivateSlot(int32 InSlotIndex);
 	void RequestActivateSlot(int32 InSlotIndex);
 	bool ToggleEquippedWeaponFireMode();
@@ -55,6 +61,12 @@ private:
 	void ServerClearSlot(int32 InSlotIndex);
 
 	UFUNCTION(Server, Reliable)
+	void ServerAssignThrowableToSlot(int32 InItemInstanceId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerClearThrowableSlot();
+
+	UFUNCTION(Server, Reliable)
 	void ServerActivateSlot(int32 InSlotIndex);
 
 	UFUNCTION(Server, Reliable)
@@ -69,7 +81,12 @@ private:
 	UFUNCTION()
 	void OnRep_ActiveSlotIndex();
 
+	UFUNCTION()
+	void OnRep_ThrowableSlotRowName();
+
 	void OnInventoryWeaponAdded(int32 InItemInstanceId);
+	void OnInventoryThrowableAdded(int32 InItemInstanceId);
+	void OnServerInventoryChanged();
 	void OnServerWeaponAmmoChanged(int32 InCurrentAmmo, int32 InMaxAmmo);
 	void OnServerWeaponFireModeChanged(EMyWeaponFireMode InFireMode);
 	void SyncEquippedWeaponAmmoToInventory();
@@ -92,6 +109,9 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_ActiveSlotIndex, VisibleInstanceOnly, Category = "Equipment")
 	int32 ActiveSlotIndex = INDEX_NONE;
 
+	UPROPERTY(ReplicatedUsing = OnRep_ThrowableSlotRowName, VisibleInstanceOnly, Category = "Equipment")
+	FName ThrowableSlotRowName = NAME_None;
+
 	UPROPERTY(ReplicatedUsing = OnRep_EquippedWeapon, VisibleInstanceOnly, Category = "Equipment")
 	TObjectPtr<AMyWeapon> EquippedWeapon;
 
@@ -99,6 +119,8 @@ private:
 
 	TWeakObjectPtr<UMyInventoryComponent> BoundInventoryComponent;
 	FDelegateHandle InventoryWeaponAddedHandle;
+	FDelegateHandle InventoryThrowableAddedHandle;
+	FDelegateHandle ServerInventoryChangedHandle;
 	FDelegateHandle ServerWeaponAmmoChangedHandle;
 	FDelegateHandle ServerWeaponFireModeChangedHandle;
 

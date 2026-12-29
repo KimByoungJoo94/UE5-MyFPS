@@ -9,10 +9,12 @@
 #include "Character/MyPlayerCharacter.h"
 #include "Component/MyEquipmentComponent.h"
 #include "Component/MyInventoryComponent.h"
+#include "Data/DataTable/MyItemTableRowData.h"
 #include "Item/MyFieldItem.h"
 #include "Manager/MyCheatManager.h"
 #include "Player/MyPlayerCameraManager.h"
 #include "Player/MyPlayerState.h"
+#include "Subsystem/MyGameDataSubsystem.h"
 #include "UI/Inventory/MyInventoryWidget.h"
 #include "UI/MyPlayerHUDWidget.h"
 #include "Weapon/MyWeapon.h"
@@ -369,6 +371,7 @@ void AMyPlayerController::BindPlayerHUDToEquipment()
 	}
 
 	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+	RefreshPlayerHUDGrenadeCount();
 	RefreshInventoryUI();
 }
 
@@ -479,9 +482,25 @@ void AMyPlayerController::RefreshPlayerHUDGrenadeCount()
 		return;
 	}
 
+	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
 	const UMyInventoryComponent* InventoryComponent = BoundInventoryComponent.Get();
-	const int32 GrenadeCount = InventoryComponent ? InventoryComponent->GetTotalThrowableCount() : 0;
-	PlayerHUDWidget->UpdateGrenadeCount(GrenadeCount);
+	const FName EquippedThrowableRowName = EquipmentComponent ? EquipmentComponent->GetThrowableSlotRowName() : NAME_None;
+
+	if (EquippedThrowableRowName.IsNone() == false && InventoryComponent != nullptr)
+	{
+		const int32 OwnedCount = InventoryComponent->GetItemCountByRowName(EquippedThrowableRowName);
+		if (OwnedCount > 0)
+		{
+			const FMyItemTableRowData* RowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, EquippedThrowableRowName);
+			const FText DisplayName = (RowData && RowData->DisplayName.IsEmpty() == false)
+				? RowData->DisplayName
+				: FText::FromName(EquippedThrowableRowName);
+			PlayerHUDWidget->UpdateThrowable(true, DisplayName, OwnedCount);
+			return;
+		}
+	}
+
+	PlayerHUDWidget->UpdateThrowable(false, FText::GetEmpty(), 0);
 }
 
 void AMyPlayerController::RefreshPlayerHUDInteractionPrompt()
@@ -592,11 +611,13 @@ void AMyPlayerController::OnEquippedWeaponChanged()
 {
 	const UMyEquipmentComponent* EquipmentComponent = BoundEquipmentComponent.Get();
 	BindPlayerHUDToWeapon(EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr);
+	RefreshPlayerHUDGrenadeCount();
 	RefreshInventoryUI();
 }
 
 void AMyPlayerController::OnWeaponSlotArrayChanged()
 {
+	RefreshPlayerHUDGrenadeCount();
 	RefreshInventoryUI();
 }
 

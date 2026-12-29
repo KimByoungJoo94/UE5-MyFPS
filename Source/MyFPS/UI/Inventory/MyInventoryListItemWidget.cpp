@@ -10,10 +10,14 @@
 #include "UI/Inventory/MyInventoryListItemData.h"
 #include "Weapon/MyWeapon.h"
 
-void UMyInventoryListItemWidget::SetInventoryEntry(const FMyInventoryItem& InItem, int32 InAssignedSlotIndex)
+void UMyInventoryListItemWidget::SetInventoryEntry(
+	const FMyInventoryItem& InItem,
+	int32 InAssignedSlotIndex,
+	bool bInIsEquippedThrowable)
 {
 	CachedItem = InItem;
 	CachedAssignedSlotIndex = InAssignedSlotIndex;
+	bCachedIsEquippedThrowable = bInIsEquippedThrowable;
 	RefreshEntryVisual();
 }
 
@@ -36,7 +40,7 @@ void UMyInventoryListItemWidget::NativeOnListItemObjectSet(UObject* ListItemObje
 
 	if (const UMyInventoryListItemData* ItemDataObject = Cast<UMyInventoryListItemData>(ListItemObject))
 	{
-		SetInventoryEntry(ItemDataObject->Item, ItemDataObject->AssignedSlotIndex);
+		SetInventoryEntry(ItemDataObject->Item, ItemDataObject->AssignedSlotIndex, ItemDataObject->bIsEquippedThrowable);
 	}
 	else
 	{
@@ -50,6 +54,7 @@ void UMyInventoryListItemWidget::NativeOnEntryReleased()
 
 	bCachedSelected = false;
 	CachedAssignedSlotIndex = INDEX_NONE;
+	bCachedIsEquippedThrowable = false;
 	CachedItem = FMyInventoryItem();
 	RefreshSelectionHighlight(false);
 }
@@ -123,6 +128,10 @@ void UMyInventoryListItemWidget::RefreshEntryVisual()
 			{
 				ItemCountText->SetText(FText::FromString(AmmoString));
 			}
+		}
+		else if (RowData && RowData->ItemType == EMyItemType::Throwable && bCachedIsEquippedThrowable)
+		{
+			ItemCountText->SetText(FText::FromString(FString::Printf(TEXT("[Slot Q]  x%d"), CachedItem.StackCount)));
 		}
 		else
 		{

@@ -4,35 +4,43 @@
 #include "AbilitySystemComponent.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "NiagaraComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Math/RotationMatrix.h"
+#include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include "Character/MyCharacter.h"
 #include "Common/MyGameplayTags.h"
+#include "Data/DataTable/MyItemTableRowData.h"
 #include "Effect/MyDamageGameplayEffect.h"
+#include "Subsystem/MyGameDataSubsystem.h"
 
 AMyGrenadeProjectile::AMyGrenadeProjectile()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	bReplicates = true;
 	SetReplicateMovement(true);
 
 	CollisionComponent = CreateDefaultSubobject<USphereComponent>(TEXT("CollisionComponent"));
-	CollisionComponent->InitSphereRadius(8.0f);
+	CollisionComponent->InitSphereRadius(5.5f);
 	CollisionComponent->SetCollisionObjectType(ECC_WorldDynamic);
-	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CollisionComponent->SetCollisionResponseToAllChannels(ECR_Block);
 	CollisionComponent->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	CollisionComponent->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -42,36 +50,42 @@ AMyGrenadeProjectile::AMyGrenadeProjectile()
 
 	GrenadeMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GrenadeMeshComponent"));
 	GrenadeMeshComponent->SetupAttachment(CollisionComponent);
-	GrenadeMeshComponent->SetRelativeScale3D(FVector(1.35f));
-	GrenadeMeshComponent->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
+	GrenadeMeshComponent->SetRelativeLocation(MeshPivotCenterOffset * AppliedMeshScale.Z);
+	GrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+	GrenadeMeshComponent->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::None;
 	GrenadeMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	GrenadeMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	GrenadeMeshComponent->SetGenerateOverlapEvents(false);
 	GrenadeMeshComponent->SetCanEverAffectNavigation(false);
+
+	FirstPersonGrenadeMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FirstPersonGrenadeMeshComponent"));
+	FirstPersonGrenadeMeshComponent->SetupAttachment(CollisionComponent);
+	FirstPersonGrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+	FirstPersonGrenadeMeshComponent->SetOnlyOwnerSee(true);
+	FirstPersonGrenadeMeshComponent->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	FirstPersonGrenadeMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	FirstPersonGrenadeMeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FirstPersonGrenadeMeshComponent->SetGenerateOverlapEvents(false);
+	FirstPersonGrenadeMeshComponent->SetCanEverAffectNavigation(false);
+	FirstPersonGrenadeMeshComponent->SetCastShadow(false);
+	FirstPersonGrenadeMeshComponent->SetHiddenInGame(true);
 
 	static const ConstructorHelpers::FObjectFinder<UStaticMesh> DefaultGrenadeMeshAsset(
 		TEXT("/Game/Weapons/Grenade/Mesh/SM_grenade.SM_grenade"));
 	if (DefaultGrenadeMeshAsset.Succeeded())
 	{
 		GrenadeMeshComponent->SetStaticMesh(DefaultGrenadeMeshAsset.Object);
-	}
-
-	TrailNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("TrailNiagaraComponent"));
-	TrailNiagaraComponent->SetupAttachment(CollisionComponent);
-	TrailNiagaraComponent->bAutoActivate = true;
-
-	static const ConstructorHelpers::FObjectFinder<UNiagaraSystem> DefaultTrailSystemAsset(
-		TEXT("/Game/Effects/Particles/Explosion/NS_Grenade_Trail.NS_Grenade_Trail"));
-	if (DefaultTrailSystemAsset.Succeeded())
-	{
-		TrailNiagaraComponent->SetAsset(DefaultTrailSystemAsset.Object);
+		FirstPersonGrenadeMeshComponent->SetStaticMesh(DefaultGrenadeMeshAsset.Object);
 	}
 
 	ProjectileMovementComponent = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("ProjectileMovementComponent"));
 	ProjectileMovementComponent->UpdatedComponent = CollisionComponent;
-	ProjectileMovementComponent->InitialSpeed = 1650.0f;
+	ProjectileMovementComponent->bAutoActivate = false;
+	ProjectileMovementComponent->bSimulationEnabled = false;
+	ProjectileMovementComponent->InitialSpeed = 1350.0f;
 	ProjectileMovementComponent->MaxSpeed = 2400.0f;
-	ProjectileMovementComponent->ProjectileGravityScale = 1.0f;
+	ProjectileMovementComponent->Velocity = FVector::ZeroVector;
+	ProjectileMovementComponent->ProjectileGravityScale = 1.15f;
 	ProjectileMovementComponent->bRotationFollowsVelocity = false;
 	ProjectileMovementComponent->bShouldBounce = true;
 	ProjectileMovementComponent->Bounciness = 0.35f;
@@ -102,20 +116,91 @@ AMyGrenadeProjectile::AMyGrenadeProjectile()
 	DamageGameplayEffectClass = UMyDamageGameplayEffect::StaticClass();
 }
 
-void AMyGrenadeProjectile::InitializeThrow(const FVector& InThrowDirection, AActor* InIgnoreActor)
+void AMyGrenadeProjectile::Tick(float DeltaSeconds)
 {
-	if (CollisionComponent && IsValid(InIgnoreActor))
+	Super::Tick(DeltaSeconds);
+
+	UpdateVisualTumble(DeltaSeconds);
+}
+
+void AMyGrenadeProjectile::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AMyGrenadeProjectile, ThrowableItemRowName);
+	DOREPLIFETIME(AMyGrenadeProjectile, bIsLaunched);
+	DOREPLIFETIME(AMyGrenadeProjectile, ReplicatedLaunchVelocity);
+}
+
+void AMyGrenadeProjectile::InitializeHeldInHand(ACharacter* InHolderCharacter, FName InThrowableRowName)
+{
+	ThrowableItemRowName = InThrowableRowName;
+	bIsLaunched = false;
+	bFlightStarted = false;
+	bHasTouchedSurface = false;
+	ReplicatedLaunchVelocity = FVector::ZeroVector;
+	SetActorTickEnabled(false);
+
+	if (IsValid(InHolderCharacter))
 	{
-		LaunchIgnoreActor = InIgnoreActor;
-		CollisionComponent->IgnoreActorWhenMoving(InIgnoreActor, true);
+		SetOwner(InHolderCharacter);
+		SetInstigator(InHolderCharacter);
+	}
+
+	ApplyThrowableVisuals();
+
+	if (CollisionComponent)
+	{
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 
 	if (ProjectileMovementComponent)
 	{
-		const FVector SafeDirection = InThrowDirection.GetSafeNormal();
-		if (SafeDirection.IsNearlyZero() == false)
+		ProjectileMovementComponent->StopMovementImmediately();
+		ProjectileMovementComponent->bSimulationEnabled = false;
+		ProjectileMovementComponent->Deactivate();
+	}
+
+	if (IsValid(InHolderCharacter))
+	{
+		AttachMeshesToCharacterHand(InHolderCharacter);
+	}
+}
+
+void AMyGrenadeProjectile::LaunchFromHand(const FVector& InLaunchLocation, const FVector& InLaunchDirection, AActor* InIgnoreActor)
+{
+	const FVector SafeDirection = InLaunchDirection.GetSafeNormal();
+	const float EffectiveInitialSpeed = ProjectileMovementComponent ? ProjectileMovementComponent->InitialSpeed : 1350.0f;
+	const FVector LaunchVelocity = SafeDirection.IsNearlyZero()
+		? (GetActorForwardVector() * EffectiveInitialSpeed)
+		: (SafeDirection * EffectiveInitialSpeed);
+
+	ReplicatedLaunchVelocity = LaunchVelocity;
+	bIsLaunched = true;
+
+	StartProjectileFlight(InLaunchLocation, LaunchVelocity, InIgnoreActor, true);
+
+	if (HasAuthority())
+	{
+		StartFuseTimer();
+		ForceNetUpdate();
+	}
+}
+
+void AMyGrenadeProjectile::InitializeThrow(const FVector& InThrowDirection, AActor* InIgnoreActor)
+{
+	LaunchFromHand(GetActorLocation(), InThrowDirection, InIgnoreActor);
+}
+
+void AMyGrenadeProjectile::OnRep_Owner()
+{
+	Super::OnRep_Owner();
+
+	if (bIsLaunched == false)
+	{
+		if (ACharacter* HolderCharacter = Cast<ACharacter>(GetOwner()))
 		{
-			ProjectileMovementComponent->Velocity = SafeDirection * ProjectileMovementComponent->InitialSpeed;
+			AttachMeshesToCharacterHand(HolderCharacter);
 		}
 	}
 }
@@ -129,9 +214,259 @@ void AMyGrenadeProjectile::BeginPlay()
 		ProjectileMovementComponent->OnProjectileBounce.AddUniqueDynamic(this, &ThisClass::OnProjectileMovementBounce);
 	}
 
+	ApplyThrowableVisuals();
+
+	if (bIsLaunched)
+	{
+		StartProjectileFlight(
+			GetActorLocation(),
+			FVector(ReplicatedLaunchVelocity),
+			LaunchIgnoreActor.Get() ? LaunchIgnoreActor.Get() : GetInstigator(),
+			false);
+
+		if (HasAuthority())
+		{
+			StartFuseTimer();
+		}
+	}
+	else
+	{
+		if (ACharacter* HolderCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			AttachMeshesToCharacterHand(HolderCharacter);
+		}
+	}
+}
+
+void AMyGrenadeProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FuseTimerHandle);
+		World->GetTimerManager().ClearTimer(ClearIgnoreTimerHandle);
+	}
+
+	DetachMeshesToProjectileRoot();
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AMyGrenadeProjectile::OnRep_ThrowableItemRowName()
+{
+	ApplyThrowableVisuals();
+}
+
+void AMyGrenadeProjectile::OnRep_IsLaunched()
+{
+	if (bIsLaunched)
+	{
+		StartProjectileFlight(
+			GetActorLocation(),
+			FVector(ReplicatedLaunchVelocity),
+			GetInstigator(),
+			false);
+	}
+	else if (ACharacter* HolderCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		AttachMeshesToCharacterHand(HolderCharacter);
+	}
+}
+
+void AMyGrenadeProjectile::ApplyThrowableVisuals()
+{
+	if (ThrowableItemRowName.IsNone())
+	{
+		return;
+	}
+
+	const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ThrowableItemRowName);
+	if (ItemRowData == nullptr)
+	{
+		return;
+	}
+
+	if (ItemRowData->FieldMesh.IsNull() == false)
+	{
+		if (UStaticMesh* LoadedMesh = ItemRowData->FieldMesh.LoadSynchronous())
+		{
+			if (GrenadeMeshComponent)
+			{
+				GrenadeMeshComponent->SetStaticMesh(LoadedMesh);
+			}
+			if (FirstPersonGrenadeMeshComponent)
+			{
+				FirstPersonGrenadeMeshComponent->SetStaticMesh(LoadedMesh);
+			}
+		}
+	}
+
+	if (ItemRowData->FieldMeshMaterial.IsNull() == false)
+	{
+		if (UMaterialInterface* LoadedMaterial = ItemRowData->FieldMeshMaterial.LoadSynchronous())
+		{
+			if (GrenadeMeshComponent)
+			{
+				GrenadeMeshComponent->SetMaterial(0, LoadedMaterial);
+			}
+			if (FirstPersonGrenadeMeshComponent)
+			{
+				FirstPersonGrenadeMeshComponent->SetMaterial(0, LoadedMaterial);
+			}
+		}
+	}
+
+	const FVector SafeFieldScale(
+		FMath::Max(0.1f, ItemRowData->FieldMeshScale.X),
+		FMath::Max(0.1f, ItemRowData->FieldMeshScale.Y),
+		FMath::Max(0.1f, ItemRowData->FieldMeshScale.Z));
+	AppliedMeshScale = SafeFieldScale * FMath::Max(0.1f, ProjectileScaleFromFieldScale);
+
 	if (CollisionComponent)
 	{
-		AActor* EffectiveIgnoreActor = LaunchIgnoreActor.Get() ? LaunchIgnoreActor.Get() : GetInstigator();
+		CollisionComponent->SetSphereRadius(FMath::Clamp(4.5f * AppliedMeshScale.X, 4.0f, 12.0f));
+	}
+
+	if (GrenadeMeshComponent)
+	{
+		GrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+		if (bIsLaunched)
+		{
+			ApplyWorldTumbleToMesh();
+		}
+		else
+		{
+			GrenadeMeshComponent->SetRelativeLocation(
+				FVector(HeldHandRelativeLocation.X, HeldHandRelativeLocation.Y, HeldHandRelativeLocation.Z * AppliedMeshScale.Z));
+		}
+	}
+
+	if (FirstPersonGrenadeMeshComponent)
+	{
+		FirstPersonGrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+		FirstPersonGrenadeMeshComponent->SetRelativeLocation(
+			FVector(HeldHandRelativeLocation.X, HeldHandRelativeLocation.Y, HeldHandRelativeLocation.Z * AppliedMeshScale.Z));
+	}
+}
+
+void AMyGrenadeProjectile::AttachMeshesToCharacterHand(ACharacter* InHolderCharacter)
+{
+	if (IsValid(InHolderCharacter) == false || bHasExploded)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* ThirdPersonCharMesh = InHolderCharacter->GetMesh();
+	if (ThirdPersonCharMesh == nullptr)
+	{
+		return;
+	}
+
+	const FName ResolvedThirdPersonSocket = ThirdPersonCharMesh->DoesSocketExist(HeldHandSocketName)
+		? HeldHandSocketName
+		: NAME_None;
+
+	if (HasAuthority())
+	{
+		AttachToComponent(
+			ThirdPersonCharMesh,
+			FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+			ResolvedThirdPersonSocket);
+	}
+
+	const FVector ScaledHandOffset(
+		HeldHandRelativeLocation.X,
+		HeldHandRelativeLocation.Y,
+		HeldHandRelativeLocation.Z * AppliedMeshScale.Z);
+
+	if (GrenadeMeshComponent)
+	{
+		GrenadeMeshComponent->SetOwnerNoSee(true);
+		GrenadeMeshComponent->AttachToComponent(
+			ThirdPersonCharMesh,
+			FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+			ResolvedThirdPersonSocket);
+		GrenadeMeshComponent->SetRelativeLocationAndRotation(ScaledHandOffset, HeldHandRelativeRotation);
+		GrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+	}
+
+	const AMyCharacter* MyHolderCharacter = Cast<AMyCharacter>(InHolderCharacter);
+	USkeletalMeshComponent* FirstPersonCharMesh = MyHolderCharacter ? MyHolderCharacter->GetFirstPersonMesh() : nullptr;
+	if (FirstPersonGrenadeMeshComponent)
+	{
+		if (FirstPersonCharMesh && InHolderCharacter->IsLocallyControlled())
+		{
+			const FName ResolvedFirstPersonSocket = FirstPersonCharMesh->DoesSocketExist(HeldHandSocketName)
+				? HeldHandSocketName
+				: NAME_None;
+			FirstPersonGrenadeMeshComponent->SetHiddenInGame(false);
+			FirstPersonGrenadeMeshComponent->AttachToComponent(
+				FirstPersonCharMesh,
+				FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+				ResolvedFirstPersonSocket);
+			FirstPersonGrenadeMeshComponent->SetRelativeLocationAndRotation(ScaledHandOffset, HeldHandRelativeRotation);
+			FirstPersonGrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+		}
+		else
+		{
+			FirstPersonGrenadeMeshComponent->SetHiddenInGame(true);
+		}
+	}
+}
+
+void AMyGrenadeProjectile::DetachMeshesToProjectileRoot()
+{
+	if (FirstPersonGrenadeMeshComponent)
+	{
+		FirstPersonGrenadeMeshComponent->SetHiddenInGame(true);
+		if (CollisionComponent && FirstPersonGrenadeMeshComponent->GetAttachParent() != CollisionComponent)
+		{
+			FirstPersonGrenadeMeshComponent->AttachToComponent(
+				CollisionComponent,
+				FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+	}
+
+	if (GrenadeMeshComponent)
+	{
+		GrenadeMeshComponent->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::None);
+		GrenadeMeshComponent->SetOwnerNoSee(false);
+		if (CollisionComponent && GrenadeMeshComponent->GetAttachParent() != CollisionComponent)
+		{
+			GrenadeMeshComponent->AttachToComponent(
+				CollisionComponent,
+				FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		}
+		GrenadeMeshComponent->SetRelativeScale3D(AppliedMeshScale);
+	}
+}
+
+void AMyGrenadeProjectile::StartProjectileFlight(
+	const FVector& InLaunchLocation,
+	const FVector& InLaunchVelocity,
+	AActor* InIgnoreActor,
+	bool bTeleportToLaunchLocation)
+{
+	if (bHasExploded)
+	{
+		return;
+	}
+
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	DetachMeshesToProjectileRoot();
+
+	if (bTeleportToLaunchLocation)
+	{
+		const FRotator InitialRotation = InLaunchVelocity.IsNearlyZero()
+			? GetActorRotation()
+			: InLaunchVelocity.Rotation();
+		SetActorLocationAndRotation(InLaunchLocation, InitialRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	if (CollisionComponent)
+	{
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+
+		AActor* EffectiveIgnoreActor = IsValid(InIgnoreActor) ? InIgnoreActor : GetInstigator();
 		if (IsValid(EffectiveIgnoreActor))
 		{
 			LaunchIgnoreActor = EffectiveIgnoreActor;
@@ -149,9 +484,164 @@ void AMyGrenadeProjectile::BeginPlay()
 		}
 	}
 
-	if (HasAuthority())
+	const bool bFirstFlightStart = (bFlightStarted == false);
+	if (ProjectileMovementComponent && bFirstFlightStart)
 	{
-		if (UWorld* World = GetWorld())
+		bFlightStarted = true;
+		ProjectileMovementComponent->SetUpdatedComponent(CollisionComponent);
+		ProjectileMovementComponent->bSimulationEnabled = true;
+		if (InLaunchVelocity.IsNearlyZero() == false)
+		{
+			ProjectileMovementComponent->Velocity = InLaunchVelocity;
+			ProjectileMovementComponent->UpdateComponentVelocity();
+		}
+		ProjectileMovementComponent->Activate(true);
+	}
+	else if (ProjectileMovementComponent && InLaunchVelocity.IsNearlyZero() == false)
+	{
+		ProjectileMovementComponent->Velocity = InLaunchVelocity;
+		ProjectileMovementComponent->UpdateComponentVelocity();
+	}
+
+	if (bFirstFlightStart)
+	{
+		InitializeLaunchVisualTumble(InLaunchVelocity);
+	}
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		SetActorTickEnabled(true);
+	}
+}
+
+void AMyGrenadeProjectile::InitializeLaunchVisualTumble(const FVector& InLaunchVelocity)
+{
+	bHasTouchedSurface = false;
+	LastSurfaceNormal = FVector::UpVector;
+
+	const FRotator TravelRotation = InLaunchVelocity.IsNearlyZero()
+		? GetActorRotation()
+		: InLaunchVelocity.Rotation();
+	const FRotationMatrix TravelBasis(TravelRotation);
+	const FVector ForwardAxis = TravelBasis.GetUnitAxis(EAxis::X);
+	const FVector UpAxis = TravelBasis.GetUnitAxis(EAxis::Z);
+
+	// 손에서 떠나는 순간 수직으로 꼿꼿이 서 있지 않고 자연스럽게 기울어진 각도에서 텀블링을 시작한다.
+	const FRotator InitialTiltOffset(-38.0f, 18.0f, 26.0f);
+	CurrentTumbleQuat = (FQuat(TravelRotation) * FQuat(InitialTiltOffset)).GetNormalized();
+
+	const FVector EndOverEndAxis = FQuat::FindBetweenNormals(UpAxis, ForwardAxis).GetRotationAxis();
+	CurrentAngularVelocityRad =
+		(EndOverEndAxis * FMath::DegreesToRadians(AirTumblePitchDegPerSec)) +
+		(ForwardAxis * FMath::DegreesToRadians(AirTumbleRollDegPerSec)) +
+		(UpAxis * FMath::DegreesToRadians(AirTumbleYawDegPerSec));
+
+	ApplyWorldTumbleToMesh();
+}
+
+void AMyGrenadeProjectile::UpdateVisualTumble(float InDeltaSeconds)
+{
+	if (bIsLaunched == false || bHasExploded || InDeltaSeconds <= KINDA_SMALL_NUMBER || GrenadeMeshComponent == nullptr)
+	{
+		return;
+	}
+
+	const FVector CurrentLinearVelocity = ProjectileMovementComponent
+		? ProjectileMovementComponent->Velocity
+		: FVector::ZeroVector;
+	const float LinearSpeed = CurrentLinearVelocity.Size();
+	const bool bStoppedMoving = (ProjectileMovementComponent == nullptr) ||
+		ProjectileMovementComponent->HasStoppedSimulation() ||
+		(LinearSpeed < 8.0f);
+
+	if (bHasTouchedSurface)
+	{
+		const FVector SafeNormal = LastSurfaceNormal.GetSafeNormal(KINDA_SMALL_NUMBER, FVector::UpVector);
+		const FVector TangentialVelocity = CurrentLinearVelocity - (SafeNormal * FVector::DotProduct(CurrentLinearVelocity, SafeNormal));
+		const float TangentialSpeed = TangentialVelocity.Size();
+
+		if (TangentialSpeed > 10.0f)
+		{
+			const float EffectiveRollRadius = FMath::Max(3.5f, 4.5f * AppliedMeshScale.X);
+			const FVector TangentialDir = TangentialVelocity / TangentialSpeed;
+			const FVector RollAxis = FQuat::FindBetweenNormals(SafeNormal, TangentialDir).GetRotationAxis();
+			const FVector TargetRollAngularVel = RollAxis * (TangentialSpeed / EffectiveRollRadius);
+			CurrentAngularVelocityRad = FMath::VInterpTo(CurrentAngularVelocityRad, TargetRollAngularVel, InDeltaSeconds, 10.0f);
+		}
+		else
+		{
+			CurrentAngularVelocityRad = FMath::VInterpTo(CurrentAngularVelocityRad, FVector::ZeroVector, InDeltaSeconds, 14.0f);
+		}
+
+		// 바닥에 닿은 원통형 투척물이 꼿꼿이 서 있지 않고 옆으로 자연스럽게 눕도록 보정한다.
+		const FVector CylinderAxis = CurrentTumbleQuat.GetAxisZ();
+		const float UpAlignment = FVector::DotProduct(CylinderAxis, SafeNormal);
+		if (FMath::Abs(UpAlignment) > 0.04f)
+		{
+			FVector PlanarSideDir = CylinderAxis - (SafeNormal * UpAlignment);
+			if (PlanarSideDir.Normalize() == false)
+			{
+				PlanarSideDir = FVector::CrossProduct(SafeNormal, FVector::ForwardVector);
+				if (PlanarSideDir.Normalize() == false)
+				{
+					PlanarSideDir = FVector::RightVector;
+				}
+			}
+
+			const FQuat TipToSideDelta = FQuat::FindBetweenNormals(CylinderAxis, PlanarSideDir);
+			const FQuat TargetSideQuat = (TipToSideDelta * CurrentTumbleQuat).GetNormalized();
+			const float TipAlpha = FMath::Clamp(InDeltaSeconds * SurfaceTipToSideInterpSpeed, 0.0f, 1.0f);
+			CurrentTumbleQuat = FQuat::Slerp(CurrentTumbleQuat, TargetSideQuat, TipAlpha).GetNormalized();
+		}
+	}
+
+	const float AngularSpeedRad = CurrentAngularVelocityRad.Size();
+	if (AngularSpeedRad > 0.02f)
+	{
+		const FVector SpinAxis = CurrentAngularVelocityRad / AngularSpeedRad;
+		const FQuat StepRotation(SpinAxis, AngularSpeedRad * InDeltaSeconds);
+		CurrentTumbleQuat = (StepRotation * CurrentTumbleQuat).GetNormalized();
+	}
+
+	ApplyWorldTumbleToMesh();
+
+	if (bStoppedMoving && AngularSpeedRad <= 0.05f && bHasTouchedSurface)
+	{
+		const FVector SafeNormal = LastSurfaceNormal.GetSafeNormal(KINDA_SMALL_NUMBER, FVector::UpVector);
+		if (FMath::Abs(FVector::DotProduct(CurrentTumbleQuat.GetAxisZ(), SafeNormal)) <= 0.06f)
+		{
+			SetActorTickEnabled(false);
+		}
+	}
+}
+
+void AMyGrenadeProjectile::ApplyWorldTumbleToMesh()
+{
+	if (GrenadeMeshComponent == nullptr || CollisionComponent == nullptr)
+	{
+		return;
+	}
+
+	const FVector ScaledCenterOffset(
+		MeshPivotCenterOffset.X * AppliedMeshScale.X,
+		MeshPivotCenterOffset.Y * AppliedMeshScale.Y,
+		MeshPivotCenterOffset.Z * AppliedMeshScale.Z);
+	const FQuat RootWorldQuat = CollisionComponent->GetComponentQuat();
+	const FQuat RelativeQuat = (RootWorldQuat.Inverse() * CurrentTumbleQuat).GetNormalized();
+	const FVector RelativeLocation = RelativeQuat.RotateVector(ScaledCenterOffset);
+	GrenadeMeshComponent->SetRelativeLocationAndRotation(RelativeLocation, RelativeQuat);
+}
+
+void AMyGrenadeProjectile::StartFuseTimer()
+{
+	if (HasAuthority() == false || bHasExploded)
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (World->GetTimerManager().IsTimerActive(FuseTimerHandle) == false)
 		{
 			const float SafeFuseDuration = FMath::Max(0.2f, FuseDuration);
 			World->GetTimerManager().SetTimer(
@@ -164,20 +654,35 @@ void AMyGrenadeProjectile::BeginPlay()
 	}
 }
 
-void AMyGrenadeProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-	if (UWorld* World = GetWorld())
-	{
-		World->GetTimerManager().ClearTimer(FuseTimerHandle);
-		World->GetTimerManager().ClearTimer(ClearIgnoreTimerHandle);
-	}
-
-	Super::EndPlay(EndPlayReason);
-}
-
 void AMyGrenadeProjectile::OnProjectileMovementBounce(const FHitResult& InImpactResult, const FVector& InImpactVelocity)
 {
-	if (bHasExploded || BounceSound == nullptr)
+	if (bHasExploded)
+	{
+		return;
+	}
+
+	bHasTouchedSurface = true;
+	if (InImpactResult.ImpactNormal.IsNearlyZero() == false)
+	{
+		LastSurfaceNormal = InImpactResult.ImpactNormal.GetSafeNormal();
+	}
+
+	if (ProjectileMovementComponent)
+	{
+		const FVector PostBounceVelocity = ProjectileMovementComponent->Velocity;
+		const FVector TangentialVelocity = PostBounceVelocity - (LastSurfaceNormal * FVector::DotProduct(PostBounceVelocity, LastSurfaceNormal));
+		const float TangentialSpeed = TangentialVelocity.Size();
+		if (TangentialSpeed > 15.0f)
+		{
+			const float EffectiveRollRadius = FMath::Max(3.5f, 4.5f * AppliedMeshScale.X);
+			const FVector TangentialDir = TangentialVelocity / TangentialSpeed;
+			const FVector RollAxis = FQuat::FindBetweenNormals(LastSurfaceNormal, TangentialDir).GetRotationAxis();
+			const FVector BounceSpin = RollAxis * ((TangentialSpeed / EffectiveRollRadius) * 1.15f);
+			CurrentAngularVelocityRad = FMath::Lerp(CurrentAngularVelocityRad, BounceSpin, 0.72f);
+		}
+	}
+
+	if (BounceSound == nullptr)
 	{
 		return;
 	}
@@ -227,6 +732,7 @@ void AMyGrenadeProjectile::Explode()
 	}
 
 	bHasExploded = true;
+	SetActorTickEnabled(false);
 
 	UWorld* World = GetWorld();
 	if (World)
@@ -407,14 +913,16 @@ void AMyGrenadeProjectile::ApplyExplosionDamageToActor(AActor* InTargetActor, fl
 
 void AMyGrenadeProjectile::MulticastPlayExplosionFX_Implementation(FVector_NetQuantize InExplosionLocation)
 {
+	SetActorTickEnabled(false);
+
 	if (GrenadeMeshComponent)
 	{
 		GrenadeMeshComponent->SetVisibility(false, true);
 	}
 
-	if (TrailNiagaraComponent)
+	if (FirstPersonGrenadeMeshComponent)
 	{
-		TrailNiagaraComponent->Deactivate();
+		FirstPersonGrenadeMeshComponent->SetVisibility(false, true);
 	}
 
 	UWorld* World = GetWorld();

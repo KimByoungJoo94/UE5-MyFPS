@@ -63,6 +63,9 @@ struct MYFPS_API FMyThrowableItemData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Throwable")
 	TSubclassOf<AMyGrenadeProjectile> ProjectileClass;
+
+	UPROPERTY(EditAnywhere, Category = "Throwable", meta = (ClampMin = "0", ClampMax = "127"))
+	int8 AutoEquipPriority = 100;
 };
 
 USTRUCT(BlueprintType)
