@@ -24,9 +24,11 @@
 #include "Common/MyGameplayTags.h"
 #include "Data/DataAsset/MyWeaponAnimDataAsset.h"
 #include "Data/DataTable/MyItemTableRowData.h"
+#include "Data/DataTable/MyWeaponAttackTableRowData.h"
 #include "Data/DataTable/MyWeaponRecoilTableRowData.h"
 #include "Effect/MyDamageGameplayEffect.h"
 #include "Subsystem/MyGameDataSubsystem.h"
+#include "Subsystem/MyWeaponAttackSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MyWeapon"
 
@@ -110,6 +112,11 @@ void AMyWeapon::BeginPlay()
 			AttachMeshesToCharacter(OwnerCharacter);
 		}
 	}
+
+	if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+	{
+		AttackSubsystem->PreloadAttackRowAssets(ResolveWeaponAttackRowName());
+	}
 }
 
 void AMyWeapon::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -134,6 +141,7 @@ void AMyWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(AMyWeapon, ItemRowName);
+	DOREPLIFETIME(AMyWeapon, OverrideAttackRowName);
 	DOREPLIFETIME(AMyWeapon, OverrideRecoilRowName);
 	DOREPLIFETIME(AMyWeapon, CurrentAmmo);
 	DOREPLIFETIME(AMyWeapon, CurrentFireMode);
@@ -144,24 +152,23 @@ void AMyWeapon::InitializeItemRowName(FName InItemRowName)
 	if (HasAuthority())
 	{
 		ItemRowName = InItemRowName;
+		if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+		{
+			AttackSubsystem->PreloadAttackRowAssets(ResolveWeaponAttackRowName());
+		}
 	}
 }
 
-void AMyWeapon::SetOverrideRecoilRowName(FName InRecoilRowName)
+void AMyWeapon::SetOverrideAttackRowName(FName InAttackRowName)
 {
 	if (HasAuthority())
 	{
-		OverrideRecoilRowName = InRecoilRowName;
+		OverrideAttackRowName = InAttackRowName;
 	}
 }
 
-FName AMyWeapon::ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbilitySystemComponent) const
+const FMyItemTableRowData* AMyWeapon::FindMatchingWeaponItemRowData() const
 {
-	if (OverrideRecoilRowName.IsNone() == false)
-	{
-		return OverrideRecoilRowName;
-	}
-
 	const FMyItemTableRowData* ItemRowData = ItemRowName.IsNone() == false
 		? UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ItemRowName)
 		: nullptr;
@@ -184,7 +191,75 @@ FName AMyWeapon::ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbi
 		}
 	}
 
-	if (ItemRowData == nullptr || ItemRowData->ItemType != EMyItemType::Weapon)
+	return (ItemRowData && ItemRowData->ItemType == EMyItemType::Weapon) ? ItemRowData : nullptr;
+}
+
+FName AMyWeapon::ResolveWeaponAttackRowName() const
+{
+	if (OverrideAttackRowName.IsNone() == false)
+	{
+		return OverrideAttackRowName;
+	}
+
+	if (const FMyItemTableRowData* ItemRowData = FindMatchingWeaponItemRowData())
+	{
+		if (ItemRowData->WeaponData.AttackRowName.IsNone() == false)
+		{
+			return ItemRowData->WeaponData.AttackRowName;
+		}
+	}
+
+	return DefaultAttackRowName;
+}
+
+const FMyWeaponAttackTableRowData* AMyWeapon::ResolveWeaponAttackData() const
+{
+	const FName ResolvedRowName = ResolveWeaponAttackRowName();
+	if (ResolvedRowName.IsNone())
+	{
+		return nullptr;
+	}
+
+	return UMyGameDataSubsystem::FindDataRow<FMyWeaponAttackTableRowData>(this, ResolvedRowName);
+}
+
+float AMyWeapon::GetBaseDamage() const
+{
+	if (const FMyWeaponAttackTableRowData* AttackData = ResolveWeaponAttackData())
+	{
+		return AttackData->bApplyDamage ? AttackData->BaseDamage : 0.0f;
+	}
+
+	return BaseDamage;
+}
+
+float AMyWeapon::GetMaxRange() const
+{
+	if (const FMyWeaponAttackTableRowData* AttackData = ResolveWeaponAttackData())
+	{
+		return AttackData->MaxRange;
+	}
+
+	return MaxRange;
+}
+
+void AMyWeapon::SetOverrideRecoilRowName(FName InRecoilRowName)
+{
+	if (HasAuthority())
+	{
+		OverrideRecoilRowName = InRecoilRowName;
+	}
+}
+
+FName AMyWeapon::ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbilitySystemComponent) const
+{
+	if (OverrideRecoilRowName.IsNone() == false)
+	{
+		return OverrideRecoilRowName;
+	}
+
+	const FMyItemTableRowData* ItemRowData = FindMatchingWeaponItemRowData();
+	if (ItemRowData == nullptr)
 	{
 		return NAME_None;
 	}
@@ -318,20 +393,28 @@ void AMyWeapon::DetachMeshesFromCharacter()
 	}
 }
 
-FVector AMyWeapon::GetMuzzleLocation() const
+USkeletalMeshComponent* AMyWeapon::ResolveActiveMuzzleMeshComponent(bool& OutIsFirstPerson) const
 {
 	const APawn* OwnerPawn = GetInstigator() ? GetInstigator() : Cast<APawn>(GetOwner());
-	const bool bUseFirstPersonMesh = OwnerPawn && OwnerPawn->IsLocallyControlled() &&
+	OutIsFirstPerson = OwnerPawn && OwnerPawn->IsLocallyControlled() &&
 		FirstPersonMeshComponent && FirstPersonMeshComponent->bHiddenInGame == false;
 
-	USkeletalMeshComponent* ActiveMesh = bUseFirstPersonMesh
+	USkeletalMeshComponent* ActiveMesh = OutIsFirstPerson
 		? FirstPersonMeshComponent.Get()
 		: ThirdPersonMeshComponent.Get();
 	if (ActiveMesh == nullptr)
 	{
 		ActiveMesh = ThirdPersonMeshComponent ? ThirdPersonMeshComponent.Get() : FirstPersonMeshComponent.Get();
+		OutIsFirstPerson = (ActiveMesh == FirstPersonMeshComponent.Get());
 	}
 
+	return ActiveMesh;
+}
+
+FVector AMyWeapon::GetMuzzleLocation() const
+{
+	bool bIsFirstPerson = false;
+	USkeletalMeshComponent* ActiveMesh = ResolveActiveMuzzleMeshComponent(bIsFirstPerson);
 	if (ActiveMesh && ActiveMesh->DoesSocketExist(MuzzleSocketName))
 	{
 		return ActiveMesh->GetSocketLocation(MuzzleSocketName);
@@ -577,34 +660,42 @@ void AMyWeapon::RefillMagazine()
 	OnRep_CurrentAmmo();
 }
 
-void AMyWeapon::PlayFireFXLocal(const FVector& InImpactPoint, bool bInHitCharacter) const
+void AMyWeapon::PlayFireFXLocal(FName InAttackRowName, const TArray<FVector>& InImpactPointArray) const
 {
 	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
 
-	const FVector MuzzleLocation = GetMuzzleLocation();
+	bool bUseFirstPersonPrimitive = false;
+	USkeletalMeshComponent* ActiveMuzzleMesh = ResolveActiveMuzzleMeshComponent(bUseFirstPersonPrimitive);
+	const FVector FallbackMuzzleLocation = GetMuzzleLocation();
+
+	if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+	{
+		const FName EffectiveAttackRowName = InAttackRowName.IsNone() == false
+			? InAttackRowName
+			: ResolveWeaponAttackRowName();
+		AttackSubsystem->PlayWeaponFireAttackFX(
+			EffectiveAttackRowName,
+			ActiveMuzzleMesh,
+			MuzzleSocketName,
+			bUseFirstPersonPrimitive,
+			FallbackMuzzleLocation,
+			InImpactPointArray,
+			FireSound,
+			bDrawDebugTrace,
+			DebugTraceDuration);
+		return;
+	}
+
 	if (FireSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation);
+		UGameplayStatics::PlaySoundAtLocation(this, FireSound, FallbackMuzzleLocation);
 	}
-
-#if ENABLE_DRAW_DEBUG
-	if (bDrawDebugTrace)
-	{
-		if (const UWorld* World = GetWorld())
-		{
-			const FColor LineColor = bInHitCharacter ? FColor::Red : FColor::Yellow;
-			const FColor ImpactColor = bInHitCharacter ? FColor::Red : FColor::Orange;
-			DrawDebugLine(World, MuzzleLocation, InImpactPoint, LineColor, false, DebugTraceDuration, 0, 0.8f);
-			DrawDebugPoint(World, InImpactPoint, 8.0f, ImpactColor, false, DebugTraceDuration);
-		}
-	}
-#endif
 }
 
-void AMyWeapon::MulticastPlayFireFX_Implementation(FVector_NetQuantize InImpactPoint, bool bInHitCharacter)
+void AMyWeapon::MulticastPlayFireFX_Implementation(FName InAttackRowName, const TArray<FVector_NetQuantize>& InImpactPointArray)
 {
 	if (GetNetMode() == NM_DedicatedServer)
 	{
@@ -617,7 +708,14 @@ void AMyWeapon::MulticastPlayFireFX_Implementation(FVector_NetQuantize InImpactP
 		return;
 	}
 
-	PlayFireFXLocal(FVector(InImpactPoint), bInHitCharacter);
+	TArray<FVector> ImpactPointArray;
+	ImpactPointArray.Reserve(InImpactPointArray.Num());
+	for (const FVector_NetQuantize& QuantizedPoint : InImpactPointArray)
+	{
+		ImpactPointArray.Add(FVector(QuantizedPoint));
+	}
+
+	PlayFireFXLocal(InAttackRowName, ImpactPointArray);
 }
 
 void AMyWeapon::OnRep_CurrentAmmo()

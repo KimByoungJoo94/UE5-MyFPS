@@ -3,19 +3,19 @@
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
-#include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
-#include "CollisionQueryParams.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Math/UnrealMathUtility.h"
 
 #include "Character/MyCharacter.h"
 #include "Character/MyPlayerCharacter.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyEquipmentComponent.h"
+#include "Subsystem/MyWeaponAttackSubsystem.h"
 #include "Weapon/MyWeapon.h"
 
 UMyFireAbility::UMyFireAbility()
@@ -84,10 +84,8 @@ void UMyFireAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, co
 
 	if (ActorInfo->IsLocallyControlled())
 	{
-		const FHitResult LocalHitResult = PerformLocalLineTrace(ActorInfo, Weapon);
-
 		FGameplayAbilityTargetDataHandle TargetDataHandle;
-		TargetDataHandle.Add(new FGameplayAbilityTargetData_SingleTargetHit(LocalHitResult));
+		BuildLocalTargetData(ActorInfo, Weapon, TargetDataHandle);
 		OnTargetDataReady(TargetDataHandle, FGameplayTag());
 		return;
 	}
@@ -159,21 +157,32 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 	}
 
 	AMyWeapon* Weapon = ResolveWeapon(CurrentActorInfo, CurrentSpecHandle);
-	const FGameplayAbilityTargetData* FirstTargetData = LocalTargetData.Get(0);
-	const FHitResult* ClientHitResult = FirstTargetData ? FirstTargetData->GetHitResult() : nullptr;
+	TArray<FHitResult> ExtractedHitArray;
+	ExtractedHitArray.Reserve(LocalTargetData.Num());
+	for (int32 DataIndex = 0; DataIndex < LocalTargetData.Num(); ++DataIndex)
+	{
+		if (const FGameplayAbilityTargetData* Entry = LocalTargetData.Get(DataIndex))
+		{
+			if (const FHitResult* HitResult = Entry->GetHitResult())
+			{
+				ExtractedHitArray.Add(*HitResult);
+			}
+		}
+	}
 
-	if (IsValid(Weapon) == false || Weapon->HasAmmo() == false || ClientHitResult == nullptr ||
+	if (IsValid(Weapon) == false || Weapon->HasAmmo() == false || ExtractedHitArray.IsEmpty() ||
 		CommitAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo) == false)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return;
 	}
 
+	const FName AttackRowName = Weapon->ResolveWeaponAttackRowName();
+
 	if (UAnimMontage* FireMontage = Weapon->GetCharacterFireMontage())
 	{
-		UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-			this, NAME_None, FireMontage, 1.0f, NAME_None, false);
-		if (MontageTask)
+		if (UAbilityTask_PlayMontageAndWait* MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+				this, NAME_None, FireMontage, 1.0f, NAME_None, false))
 		{
 			MontageTask->ReadyForActivation();
 		}
@@ -203,29 +212,44 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 
 	if (CurrentActorInfo->IsLocallyControlled() && CurrentActorInfo->IsNetAuthority() == false)
 	{
-		const bool bPredictedCharacterHit = Cast<AMyCharacter>(ClientHitResult->GetActor()) != nullptr;
-		const FVector PredictedImpactPoint = ClientHitResult->bBlockingHit
-			? FVector(ClientHitResult->ImpactPoint)
-			: FVector(ClientHitResult->TraceEnd);
-		Weapon->PlayFireFXLocal(PredictedImpactPoint, bPredictedCharacterHit);
+		TArray<FVector> PredictedImpactPointArray;
+		PredictedImpactPointArray.Reserve(ExtractedHitArray.Num());
+		for (const FHitResult& PredictedHit : ExtractedHitArray)
+		{
+			PredictedImpactPointArray.Add(PredictedHit.bBlockingHit
+				? FVector(PredictedHit.ImpactPoint)
+				: FVector(PredictedHit.TraceEnd));
+		}
+		Weapon->PlayFireFXLocal(AttackRowName, PredictedImpactPointArray);
 	}
 
 	if (CurrentActorInfo->IsNetAuthority())
 	{
-		const FHitResult AuthoritativeHit = CurrentActorInfo->IsLocallyControlled()
-			? *ClientHitResult
-			: PerformServerValidatedTrace(CurrentActorInfo, Weapon, *ClientHitResult);
-
 		if (Weapon->ConsumeAmmo(1))
 		{
 			AActor* AvatarActor = CurrentActorInfo->AvatarActor.Get();
-			ApplyHitDamage(AbilitySystemComponent, AvatarActor, Weapon, AuthoritativeHit);
+			FVector ServerViewLocation = FVector::ZeroVector;
+			FRotator ServerViewRotation = FRotator::ZeroRotator;
+			ResolveActorEyesOrControllerViewPoint(CurrentActorInfo, ServerViewLocation, ServerViewRotation);
 
-			const bool bHitCharacter = Cast<AMyCharacter>(AuthoritativeHit.GetActor()) != nullptr;
-			const FVector ImpactPoint = AuthoritativeHit.bBlockingHit
-				? FVector(AuthoritativeHit.ImpactPoint)
-				: FVector(AuthoritativeHit.TraceEnd);
-			Weapon->MulticastPlayFireFX(ImpactPoint, bHitCharacter);
+			TArray<FVector_NetQuantize> ValidatedImpactPointArray;
+			if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(Weapon))
+			{
+				AttackSubsystem->ValidateAndApplyHitscanAttack(
+					AttackRowName,
+					Weapon->GetBaseDamage(),
+					Weapon->GetMaxRange(),
+					Weapon->GetDamageGameplayEffectClass(),
+					AbilitySystemComponent,
+					AvatarActor,
+					Weapon,
+					ServerViewLocation,
+					ServerViewRotation,
+					ExtractedHitArray,
+					ValidatedImpactPointArray);
+			}
+
+			Weapon->MulticastPlayFireFX(AttackRowName, ValidatedImpactPointArray);
 		}
 	}
 
@@ -236,8 +260,7 @@ void UMyFireAbility::OnTargetDataReady(const FGameplayAbilityTargetDataHandle& I
 		? FMath::Max(0.01f, Weapon->GetFireInterval() * 0.85f)
 		: Weapon->GetFireInterval();
 
-	UAbilityTask_WaitDelay* FireDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, EffectiveFireInterval);
-	if (FireDelayTask)
+	if (UAbilityTask_WaitDelay* FireDelayTask = UAbilityTask_WaitDelay::WaitDelay(this, EffectiveFireInterval))
 	{
 		FireDelayTask->OnFinish.AddDynamic(this, &ThisClass::OnFireIntervalFinished);
 		FireDelayTask->ReadyForActivation();
@@ -271,128 +294,61 @@ AMyWeapon* UMyFireAbility::ResolveWeapon(const FGameplayAbilityActorInfo* InActo
 	return EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr;
 }
 
-FHitResult UMyFireAbility::PerformLocalLineTrace(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon) const
+void UMyFireAbility::BuildLocalTargetData(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon,
+	FGameplayAbilityTargetDataHandle& OutTargetDataHandle) const
 {
-	APawn* AvatarPawn = InActorInfo ? Cast<APawn>(InActorInfo->AvatarActor.Get()) : nullptr;
-	UWorld* World = AvatarPawn ? AvatarPawn->GetWorld() : nullptr;
+	OutTargetDataHandle.Clear();
+	if (InActorInfo == nullptr || IsValid(InWeapon) == false)
+	{
+		return;
+	}
 
 	FVector ViewLocation = FVector::ZeroVector;
 	FRotator ViewRotation = FRotator::ZeroRotator;
-	if (InActorInfo && InActorInfo->PlayerController.IsValid())
-	{
-		InActorInfo->PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
-	}
-	else if (AvatarPawn)
-	{
-		AvatarPawn->GetActorEyesViewPoint(ViewLocation, ViewRotation);
-	}
+	ResolveActorEyesOrControllerViewPoint(InActorInfo, ViewLocation, ViewRotation);
 
-	const FVector TraceStart = ViewLocation;
-	const FVector TraceEnd = TraceStart + (ViewRotation.Vector() * InWeapon->GetMaxRange());
+	const AActor* AvatarActor = InActorInfo->AvatarActor.Get();
+	const FName AttackRowName = InWeapon->ResolveWeaponAttackRowName();
+	const int32 SpreadSeed = FMath::Rand();
 
-	FHitResult HitResult(TraceStart, TraceEnd);
-	if (World)
+	TArray<FHitResult> HitResultArray;
+	if (const UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(InWeapon))
 	{
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MyWeaponFireLocalTrace), false, AvatarPawn);
-		QueryParams.AddIgnoredActor(InWeapon);
-		QueryParams.bReturnPhysicalMaterial = true;
-
-		const bool bHit = World->LineTraceSingleByChannel(HitResult, TraceStart, TraceEnd, ECC_Visibility, QueryParams);
-		if (bHit == false)
-		{
-			HitResult.TraceStart = TraceStart;
-			HitResult.TraceEnd = TraceEnd;
-			HitResult.Location = TraceEnd;
-			HitResult.ImpactPoint = TraceEnd;
-		}
+		AttackSubsystem->PerformLocalHitscanTraces(
+			AttackRowName,
+			InWeapon->GetMaxRange(),
+			ViewLocation,
+			ViewRotation.Vector(),
+			AvatarActor,
+			InWeapon,
+			SpreadSeed,
+			HitResultArray);
 	}
 
-	return HitResult;
+	for (const FHitResult& HitResult : HitResultArray)
+	{
+		OutTargetDataHandle.Add(new FGameplayAbilityTargetData_SingleTargetHit(HitResult));
+	}
 }
 
-FHitResult UMyFireAbility::PerformServerValidatedTrace(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon,
-	const FHitResult& InClientHit) const
+void UMyFireAbility::ResolveActorEyesOrControllerViewPoint(
+	const FGameplayAbilityActorInfo* InActorInfo, FVector& OutViewLocation, FRotator& OutViewRotation)
 {
-	APawn* AvatarPawn = InActorInfo ? Cast<APawn>(InActorInfo->AvatarActor.Get()) : nullptr;
-	UWorld* World = AvatarPawn ? AvatarPawn->GetWorld() : nullptr;
-
-	FVector ServerViewLocation = FVector::ZeroVector;
-	FRotator ServerViewRotation = FRotator::ZeroRotator;
-	if (InActorInfo && InActorInfo->PlayerController.IsValid())
-	{
-		InActorInfo->PlayerController->GetPlayerViewPoint(ServerViewLocation, ServerViewRotation);
-	}
-	else if (AvatarPawn)
-	{
-		AvatarPawn->GetActorEyesViewPoint(ServerViewLocation, ServerViewRotation);
-	}
-
-	const FVector ClientTraceStart(InClientHit.TraceStart);
-	const bool bOriginWithinTolerance = FVector::DistSquared(ClientTraceStart, ServerViewLocation) <= FMath::Square(250.0f);
-	const FVector TraceStart = bOriginWithinTolerance ? ClientTraceStart : ServerViewLocation;
-
-	const FVector ClientTargetPoint = InClientHit.bBlockingHit
-		? FVector(InClientHit.ImpactPoint)
-		: FVector(InClientHit.TraceEnd);
-	FVector AimDirection = (ClientTargetPoint - TraceStart).GetSafeNormal();
-	if (AimDirection.IsNearlyZero())
-	{
-		AimDirection = ServerViewRotation.Vector();
-	}
-
-	const FVector TraceEnd = TraceStart + (AimDirection * InWeapon->GetMaxRange());
-
-	FHitResult ServerHitResult(TraceStart, TraceEnd);
-	if (World)
-	{
-		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(MyWeaponFireServerTrace), false, AvatarPawn);
-		QueryParams.AddIgnoredActor(InWeapon);
-		QueryParams.bReturnPhysicalMaterial = true;
-
-		const bool bHit = World->LineTraceSingleByChannel(ServerHitResult, TraceStart, TraceEnd, ECC_Visibility, QueryParams);
-		if (bHit == false)
-		{
-			ServerHitResult.TraceStart = TraceStart;
-			ServerHitResult.TraceEnd = TraceEnd;
-			ServerHitResult.Location = TraceEnd;
-			ServerHitResult.ImpactPoint = TraceEnd;
-		}
-	}
-
-	return ServerHitResult;
-}
-
-void UMyFireAbility::ApplyHitDamage(UAbilitySystemComponent* InSourceASC, AActor* InAvatarActor, AMyWeapon* InWeapon,
-	const FHitResult& InServerHit) const
-{
-	if (InSourceASC == nullptr || IsValid(InWeapon) == false || InServerHit.bBlockingHit == false)
+	OutViewLocation = FVector::ZeroVector;
+	OutViewRotation = FRotator::ZeroRotator;
+	if (InActorInfo == nullptr)
 	{
 		return;
 	}
 
-	AActor* HitActor = InServerHit.GetActor();
-	if (IsValid(HitActor) == false || HitActor == InAvatarActor)
+	if (InActorInfo->PlayerController.IsValid())
 	{
+		InActorInfo->PlayerController->GetPlayerViewPoint(OutViewLocation, OutViewRotation);
 		return;
 	}
 
-	UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(HitActor);
-	const TSubclassOf<UGameplayEffect> DamageEffectClass = InWeapon->GetDamageGameplayEffectClass();
-	if (TargetASC == nullptr || DamageEffectClass == nullptr)
+	if (const APawn* AvatarPawn = Cast<APawn>(InActorInfo->AvatarActor.Get()))
 	{
-		return;
-	}
-
-	APawn* AvatarPawn = Cast<APawn>(InAvatarActor);
-	FGameplayEffectContextHandle EffectContext = InSourceASC->MakeEffectContext();
-	EffectContext.AddSourceObject(InWeapon);
-	EffectContext.AddInstigator(InAvatarActor, AvatarPawn ? AvatarPawn->GetController() : nullptr);
-	EffectContext.AddHitResult(InServerHit);
-
-	const FGameplayEffectSpecHandle DamageSpecHandle = InSourceASC->MakeOutgoingSpec(DamageEffectClass, GetAbilityLevel(), EffectContext);
-	if (DamageSpecHandle.IsValid())
-	{
-		DamageSpecHandle.Data->SetSetByCallerMagnitude(MyGameplayTags::Data_Damage, InWeapon->GetBaseDamage());
-		InSourceASC->ApplyGameplayEffectSpecToTarget(*DamageSpecHandle.Data.Get(), TargetASC);
+		AvatarPawn->GetActorEyesViewPoint(OutViewLocation, OutViewRotation);
 	}
 }

@@ -29,6 +29,7 @@
 #include "Data/DataTable/MyItemTableRowData.h"
 #include "Effect/MyDamageGameplayEffect.h"
 #include "Subsystem/MyGameDataSubsystem.h"
+#include "Subsystem/MyWeaponAttackSubsystem.h"
 
 AMyGrenadeProjectile::AMyGrenadeProjectile()
 {
@@ -283,6 +284,11 @@ void AMyGrenadeProjectile::ApplyThrowableVisuals()
 	if (ItemRowData == nullptr)
 	{
 		return;
+	}
+
+	if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+	{
+		AttackSubsystem->PreloadAttackRowAssets(ItemRowData->ThrowableData.AttackRowName);
 	}
 
 	if (ItemRowData->FieldMesh.IsNull() == false)
@@ -724,6 +730,22 @@ void AMyGrenadeProjectile::ClearLaunchIgnoreActor()
 	LaunchIgnoreActor.Reset();
 }
 
+FName AMyGrenadeProjectile::ResolveThrowableAttackRowName() const
+{
+	if (ThrowableItemRowName.IsNone() == false)
+	{
+		if (const FMyItemTableRowData* ItemRowData = UMyGameDataSubsystem::FindDataRow<FMyItemTableRowData>(this, ThrowableItemRowName))
+		{
+			if (ItemRowData->ThrowableData.AttackRowName.IsNone() == false)
+			{
+				return ItemRowData->ThrowableData.AttackRowName;
+			}
+		}
+	}
+
+	return DefaultAttackRowName;
+}
+
 void AMyGrenadeProjectile::Explode()
 {
 	if (HasAuthority() == false || bHasExploded)
@@ -753,10 +775,24 @@ void AMyGrenadeProjectile::Explode()
 	}
 
 	const FVector ExplosionOrigin = GetActorLocation();
+	const FName ResolvedAttackRowName = ResolveThrowableAttackRowName();
+	bool bHandledByAttackSubsystem = false;
+	if (ResolvedAttackRowName.IsNone() == false)
+	{
+		if (const UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+		{
+			bHandledByAttackSubsystem = AttackSubsystem->ExecuteRadialAttack(
+				ResolvedAttackRowName,
+				ExplosionOrigin,
+				GetInstigator(),
+				this);
+		}
+	}
+
 	const float EffectiveOuterRadius = FMath::Max(50.0f, ExplosionOuterRadius);
 	const float EffectiveInnerRadius = FMath::Clamp(ExplosionInnerRadius, 0.0f, EffectiveOuterRadius);
 
-	if (World)
+	if (World && bHandledByAttackSubsystem == false)
 	{
 		FCollisionObjectQueryParams ObjectQueryParams;
 		ObjectQueryParams.AddObjectTypesToQuery(ECC_Pawn);
@@ -833,7 +869,7 @@ void AMyGrenadeProjectile::Explode()
 		}
 	}
 
-	MulticastPlayExplosionFX(ExplosionOrigin);
+	MulticastPlayExplosionFX(ExplosionOrigin, ResolvedAttackRowName);
 	ForceNetUpdate();
 	SetLifeSpan(0.30f);
 }
@@ -911,7 +947,7 @@ void AMyGrenadeProjectile::ApplyExplosionDamageToActor(AActor* InTargetActor, fl
 	}
 }
 
-void AMyGrenadeProjectile::MulticastPlayExplosionFX_Implementation(FVector_NetQuantize InExplosionLocation)
+void AMyGrenadeProjectile::MulticastPlayExplosionFX_Implementation(FVector_NetQuantize InExplosionLocation, FName InAttackRowName)
 {
 	SetActorTickEnabled(false);
 
@@ -932,6 +968,20 @@ void AMyGrenadeProjectile::MulticastPlayExplosionFX_Implementation(FVector_NetQu
 	}
 
 	const FVector FXLocation(InExplosionLocation);
+	const FName EffectiveAttackRowName = InAttackRowName.IsNone() == false
+		? InAttackRowName
+		: ResolveThrowableAttackRowName();
+	if (EffectiveAttackRowName.IsNone() == false)
+	{
+		if (const UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+		{
+			if (AttackSubsystem->PlayOriginAttackFX(EffectiveAttackRowName, FXLocation, FVector::UpVector, ExplosionSound))
+			{
+				return;
+			}
+		}
+	}
+
 	if (ExplosionNiagaraSystem)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(

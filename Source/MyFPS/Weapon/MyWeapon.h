@@ -14,7 +14,9 @@ class UGameplayEffect;
 class USceneComponent;
 class USkeletalMeshComponent;
 class USoundBase;
+struct FMyItemTableRowData;
 struct FMyWeaponAnimSet;
+struct FMyWeaponAttackTableRowData;
 struct FMyWeaponRecoilTableRowData;
 
 UENUM(BlueprintType)
@@ -45,6 +47,10 @@ public:
 	const FGameplayTag& GetWeaponTypeTag() const { return WeaponTypeTag; }
 	FName GetItemRowName() const { return ItemRowName; }
 	void InitializeItemRowName(FName InItemRowName);
+	FName GetOverrideAttackRowName() const { return OverrideAttackRowName; }
+	void SetOverrideAttackRowName(FName InAttackRowName);
+	FName ResolveWeaponAttackRowName() const;
+	const FMyWeaponAttackTableRowData* ResolveWeaponAttackData() const;
 	FName GetOverrideRecoilRowName() const { return OverrideRecoilRowName; }
 	void SetOverrideRecoilRowName(FName InRecoilRowName);
 	FName ResolveWeaponRecoilRowName(const UAbilitySystemComponent* InAbilitySystemComponent) const;
@@ -72,8 +78,8 @@ public:
 	bool HasAmmo() const { return CurrentAmmo > 0; }
 	bool NeedsReload() const { return CurrentAmmo < MaxMagazineAmmo; }
 
-	float GetBaseDamage() const { return BaseDamage; }
-	float GetMaxRange() const { return MaxRange; }
+	float GetBaseDamage() const;
+	float GetMaxRange() const;
 	float GetFireInterval() const { return FireInterval; }
 
 	const TArray<EMyWeaponFireMode>& GetSupportedFireModeArray() const { return SupportedFireModeArray; }
@@ -106,10 +112,10 @@ public:
 	void InitializeAmmo(int32 InAmmo);
 	void RefillMagazine();
 
-	void PlayFireFXLocal(const FVector& InImpactPoint, bool bInHitCharacter) const;
+	void PlayFireFXLocal(FName InAttackRowName, const TArray<FVector>& InImpactPointArray) const;
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlayFireFX(FVector_NetQuantize InImpactPoint, bool bInHitCharacter);
+	void MulticastPlayFireFX(FName InAttackRowName, const TArray<FVector_NetQuantize>& InImpactPointArray);
 
 public:
 	FOnWeaponAmmoChanged OnAmmoChanged;
@@ -126,6 +132,9 @@ private:
 	UFUNCTION()
 	void OnRep_CurrentFireMode();
 
+	const FMyItemTableRowData* FindMatchingWeaponItemRowData() const;
+	USkeletalMeshComponent* ResolveActiveMuzzleMeshComponent(bool& OutIsFirstPerson) const;
+
 private:
 	UPROPERTY(VisibleAnywhere, Category = "Weapon")
 	TObjectPtr<USceneComponent> RootSceneComponent;
@@ -141,6 +150,12 @@ private:
 
 	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Weapon")
 	FName ItemRowName = NAME_None;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Combat")
+	FName DefaultAttackRowName = NAME_None;
+
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Weapon|Combat")
+	FName OverrideAttackRowName = NAME_None;
 
 	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Weapon|Combat")
 	FName OverrideRecoilRowName = NAME_None;
@@ -209,7 +224,7 @@ private:
 	TObjectPtr<USoundBase> FireSound;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Debug")
-	bool bDrawDebugTrace = true;
+	bool bDrawDebugTrace = false;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Debug", meta = (ClampMin = "0.0"))
 	float DebugTraceDuration = 1.0f;

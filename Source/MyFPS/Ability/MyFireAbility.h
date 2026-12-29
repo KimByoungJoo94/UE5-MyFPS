@@ -4,7 +4,6 @@
 #include "MyFireAbility.generated.h"
 
 class AMyWeapon;
-class UAbilitySystemComponent;
 
 UCLASS()
 class MYFPS_API UMyFireAbility : public UGameplayAbility
@@ -32,11 +31,10 @@ private:
 	void OnFireIntervalFinished();
 
 	AMyWeapon* ResolveWeapon(const FGameplayAbilityActorInfo* InActorInfo, FGameplayAbilitySpecHandle InHandle) const;
-	FHitResult PerformLocalLineTrace(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon) const;
-	FHitResult PerformServerValidatedTrace(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon,
-		const FHitResult& InClientHit) const;
-	void ApplyHitDamage(UAbilitySystemComponent* InSourceASC, AActor* InAvatarActor, AMyWeapon* InWeapon,
-		const FHitResult& InServerHit) const;
+	void BuildLocalTargetData(const FGameplayAbilityActorInfo* InActorInfo, const AMyWeapon* InWeapon,
+		FGameplayAbilityTargetDataHandle& OutTargetDataHandle) const;
+	static void ResolveActorEyesOrControllerViewPoint(const FGameplayAbilityActorInfo* InActorInfo,
+		FVector& OutViewLocation, FRotator& OutViewRotation);
 
 private:
 	FDelegateHandle TargetDataDelegateHandle;

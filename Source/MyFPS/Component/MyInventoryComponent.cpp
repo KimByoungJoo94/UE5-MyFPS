@@ -7,6 +7,7 @@
 #include "Data/DataTable/MyItemTableRowData.h"
 #include "MyFPS.h"
 #include "Subsystem/MyGameDataSubsystem.h"
+#include "Subsystem/MyWeaponAttackSubsystem.h"
 #include "Weapon/MyWeapon.h"
 
 UMyInventoryComponent::UMyInventoryComponent()
@@ -481,5 +482,16 @@ bool UMyInventoryComponent::UpdateWeaponSavedFireMode(int32 InInstanceId, EMyWea
 
 void UMyInventoryComponent::OnRep_ItemArray()
 {
+	if (UMyWeaponAttackSubsystem* AttackSubsystem = UMyWeaponAttackSubsystem::Get(this))
+	{
+		for (const FMyInventoryItem& Entry : ItemArray)
+		{
+			if (Entry.IsValid())
+			{
+				AttackSubsystem->PreloadItemAttackAssets(Entry.ItemRowName);
+			}
+		}
+	}
+
 	OnInventoryChanged.Broadcast();
 }

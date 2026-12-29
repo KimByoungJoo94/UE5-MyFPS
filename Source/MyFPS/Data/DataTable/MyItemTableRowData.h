@@ -28,6 +28,9 @@ struct MYFPS_API FMyWeaponItemData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TSubclassOf<AMyWeapon> WeaponClass;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Combat")
+	FName AttackRowName = NAME_None;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon|Recoil")
 	FName DefaultRecoilRowName = NAME_None;
 
@@ -63,6 +66,9 @@ struct MYFPS_API FMyThrowableItemData
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Throwable")
 	TSubclassOf<AMyGrenadeProjectile> ProjectileClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Throwable|Combat")
+	FName AttackRowName = NAME_None;
 
 	UPROPERTY(EditAnywhere, Category = "Throwable", meta = (ClampMin = "0", ClampMax = "127"))
 	int8 AutoEquipPriority = 100;

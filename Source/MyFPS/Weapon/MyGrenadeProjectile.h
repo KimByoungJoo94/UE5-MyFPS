@@ -37,9 +37,10 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastPlayExplosionFX(FVector_NetQuantize InExplosionLocation);
+	void MulticastPlayExplosionFX(FVector_NetQuantize InExplosionLocation, FName InAttackRowName);
 
 private:
+	FName ResolveThrowableAttackRowName() const;
 	UFUNCTION()
 	void OnRep_ThrowableItemRowName();
 
@@ -111,6 +112,9 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Projectile|Visual", meta = (ClampMin = "1.0", ClampMax = "30.0"))
 	float SurfaceTipToSideInterpSpeed = 8.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Projectile|Combat")
+	FName DefaultAttackRowName = NAME_None;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Projectile|Explosion", meta = (ClampMin = "0.2", ClampMax = "15.0"))
 	float FuseDuration = 2.4f;
