@@ -188,13 +188,6 @@ void AMyPlayerCharacter::Tick(float DeltaSeconds)
 	{
 		UpdateHoldBreathState(DeltaSeconds);
 		UpdateWeaponRecoil(DeltaSeconds);
-
-		if (FirstPersonMesh)
-		{
-			FirstPersonMesh->SetRelativeLocationAndRotation(
-				FVector(0.0f, 0.0f, CurrentFirstPersonCrouchOffsetZ),
-				FRotator::ZeroRotator);
-		}
 	}
 }
 
@@ -296,13 +289,6 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		SmoothedAimAlpha = FMath::InterpEaseInOut(0.0f, 1.0f, CurrentAimAlpha, 1.5f);
 		EquippedWeapon->SetAimVisualAlpha(SmoothedAimAlpha);
 
-		OutResult.Location = FMath::Lerp(OutResult.Location, AdsSocketTransform.GetLocation(), SmoothedAimAlpha);
-
-		FRotator TargetAdsRotation = AdsSocketTransform.Rotator();
-		TargetAdsRotation.Roll = OutResult.Rotation.Roll;
-		const FQuat BlendedRotation = FQuat::Slerp(OutResult.Rotation.Quaternion(), TargetAdsRotation.Quaternion(), SmoothedAimAlpha);
-		OutResult.Rotation = BlendedRotation.Rotator();
-
 		OutResult.FOV = FMath::Lerp(OutResult.FOV, EquippedWeapon->GetAimFieldOfView(), SmoothedAimAlpha);
 		if (CurrentHoldBreathFocusAlpha > KINDA_SMALL_NUMBER && FMath::Abs(HoldBreathFieldOfViewOffset) > KINDA_SMALL_NUMBER)
 		{
@@ -325,7 +311,13 @@ void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult
 		EquippedWeapon->SetAimVisualAlpha(0.0f);
 	}
 
-	ApplyFirstPersonBobAndCameraSway(DeltaTime, SmoothedAimAlpha, bCurrentlySliding, OutResult);
+	ApplyFirstPersonBobAndCameraSway(
+		DeltaTime,
+		SmoothedAimAlpha,
+		bHasValidAdsTarget,
+		AdsSocketTransform,
+		bCurrentlySliding,
+		OutResult);
 }
 
 void AMyPlayerCharacter::OnConstruction(const FTransform& Transform)
@@ -1497,6 +1489,8 @@ void AMyPlayerCharacter::SetAimingTagActive(bool bInActive)
 void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
 	float InDeltaTime,
 	float InSmoothedAimAlpha,
+	bool bInHasValidAdsTarget,
+	const FTransform& InAdsSocketWorldTransform,
 	bool bInCurrentlySliding,
 	FMinimalViewInfo& InOutCameraView)
 {
@@ -1685,8 +1679,26 @@ void AMyPlayerCharacter::ApplyFirstPersonBobAndCameraSway(
 
 	const FTransform FinalCamTransform(InOutCameraView.Rotation, InOutCameraView.Location);
 	const FTransform HandOffsetTransform(HandLocalOffsetRotation, HandLocalOffsetLocation);
-	const FTransform MeshInBaseCamSpace = BaseMeshWorldTransform.GetRelativeTransform(BaseCamTransform);
-	const FTransform FinalMeshWorldTransform = MeshInBaseCamSpace * HandOffsetTransform * FinalCamTransform;
+	const FTransform HipMeshInCamSpace = BaseMeshWorldTransform.GetRelativeTransform(BaseCamTransform);
+	FTransform BlendedMeshInCamSpace = HipMeshInCamSpace;
+	if (bInHasValidAdsTarget && InSmoothedAimAlpha > KINDA_SMALL_NUMBER)
+	{
+		const FTransform AdsMeshInCamSpace = BaseMeshWorldTransform.GetRelativeTransform(InAdsSocketWorldTransform);
+		if (InSmoothedAimAlpha >= (1.0f - KINDA_SMALL_NUMBER))
+		{
+			BlendedMeshInCamSpace = AdsMeshInCamSpace;
+		}
+		else
+		{
+			BlendedMeshInCamSpace.SetLocation(
+				FMath::Lerp(HipMeshInCamSpace.GetLocation(), AdsMeshInCamSpace.GetLocation(), InSmoothedAimAlpha));
+			BlendedMeshInCamSpace.SetRotation(
+				FQuat::Slerp(HipMeshInCamSpace.GetRotation(), AdsMeshInCamSpace.GetRotation(), InSmoothedAimAlpha));
+			BlendedMeshInCamSpace.SetScale3D(HipMeshInCamSpace.GetScale3D());
+		}
+	}
+
+	const FTransform FinalMeshWorldTransform = BlendedMeshInCamSpace * HandOffsetTransform * FinalCamTransform;
 
 	FirstPersonMesh->SetWorldLocationAndRotation(
 		FinalMeshWorldTransform.GetLocation(),

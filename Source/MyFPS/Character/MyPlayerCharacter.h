@@ -107,7 +107,13 @@ private:
 	void SelectWeaponSlotInput(int32 InSlotIndex);
 	bool CanAimCurrently() const;
 	void SetAimingTagActive(bool bInActive);
-	void ApplyFirstPersonBobAndCameraSway(float InDeltaTime, float InSmoothedAimAlpha, bool bInCurrentlySliding, FMinimalViewInfo& InOutCameraView);
+	void ApplyFirstPersonBobAndCameraSway(
+		float InDeltaTime,
+		float InSmoothedAimAlpha,
+		bool bInHasValidAdsTarget,
+		const FTransform& InAdsSocketWorldTransform,
+		bool bInCurrentlySliding,
+		FMinimalViewInfo& InOutCameraView);
 	void ResetViewBobAndSwayState();
 	bool TryActivateEquippedWeaponFire();
 	void StartOrQueueUnarmedAttack();
