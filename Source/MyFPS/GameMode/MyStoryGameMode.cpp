@@ -18,3 +18,13 @@ AMyStoryGameMode::AMyStoryGameMode()
 		DefaultPawnClass = PlayerPawnClass.Class;
 	}
 }
+
+void AMyStoryGameMode::SetPlayerDefaults(APawn* PlayerPawn)
+{
+	Super::SetPlayerDefaults(PlayerPawn);
+
+	if (AMyCharacter* MyCharacter = Cast<AMyCharacter>(PlayerPawn))
+	{
+		MyCharacter->SetTeamId(EMyTeamId::TeamA);
+	}
+}

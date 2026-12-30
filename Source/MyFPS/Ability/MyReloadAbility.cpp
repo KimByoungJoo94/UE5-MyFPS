@@ -52,16 +52,21 @@ bool UMyReloadAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	}
 
 	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(ActorInfo);
-	return InventoryComponent != nullptr && InventoryComponent->GetAmmoCountByWeaponType(Weapon->GetWeaponTypeTag()) > 0;
+	const bool bHasReserveAmmo = (AvatarCharacter && AvatarCharacter->HasInfiniteReserveAmmo()) ||
+		(InventoryComponent != nullptr && InventoryComponent->GetAmmoCountByWeaponType(Weapon->GetWeaponTypeTag()) > 0);
+	return bHasReserveAmmo;
 }
 
 void UMyReloadAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	AMyWeapon* Weapon = ResolveWeapon(ActorInfo, Handle);
+	const AMyCharacter* AvatarCharacterForCheck = ActorInfo ? Cast<AMyCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
 	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(ActorInfo);
+	const bool bHasReserveAmmo = (AvatarCharacterForCheck && AvatarCharacterForCheck->HasInfiniteReserveAmmo()) ||
+		(InventoryComponent != nullptr && InventoryComponent->GetAmmoCountByWeaponType(Weapon ? Weapon->GetWeaponTypeTag() : FGameplayTag()) > 0);
 	if (ActorInfo == nullptr || IsValid(Weapon) == false || Weapon->NeedsReload() == false ||
-		InventoryComponent == nullptr || InventoryComponent->GetAmmoCountByWeaponType(Weapon->GetWeaponTypeTag()) <= 0 ||
+		bHasReserveAmmo == false ||
 		CommitAbility(Handle, ActorInfo, ActivationInfo) == false)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -169,18 +174,26 @@ void UMyReloadAbility::CompleteReloadAndEndAbility()
 	{
 		AMyWeapon* Weapon = ActiveWeapon.Get();
 		const AActor* AvatarActor = CurrentActorInfo->AvatarActor.Get();
+		const AMyCharacter* AvatarCharacter = Cast<AMyCharacter>(AvatarActor);
 		const UMyEquipmentComponent* EquipmentComponent = AvatarActor ? AvatarActor->FindComponentByClass<UMyEquipmentComponent>() : nullptr;
 		UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent(CurrentActorInfo);
 
-		if (IsValid(Weapon) && EquipmentComponent && EquipmentComponent->GetEquippedWeapon() == Weapon && InventoryComponent)
+		if (IsValid(Weapon) && EquipmentComponent && EquipmentComponent->GetEquippedWeapon() == Weapon)
 		{
-			const int32 MissingAmmo = Weapon->GetMissingAmmoCount();
-			if (MissingAmmo > 0)
+			if (AvatarCharacter && AvatarCharacter->HasInfiniteReserveAmmo())
 			{
-				const int32 ConsumedAmmo = InventoryComponent->ConsumeAmmoByWeaponType(Weapon->GetWeaponTypeTag(), MissingAmmo);
-				if (ConsumedAmmo > 0)
+				Weapon->RefillMagazine();
+			}
+			else if (InventoryComponent)
+			{
+				const int32 MissingAmmo = Weapon->GetMissingAmmoCount();
+				if (MissingAmmo > 0)
 				{
-					Weapon->AddAmmo(ConsumedAmmo);
+					const int32 ConsumedAmmo = InventoryComponent->ConsumeAmmoByWeaponType(Weapon->GetWeaponTypeTag(), MissingAmmo);
+					if (ConsumedAmmo > 0)
+					{
+						Weapon->AddAmmo(ConsumedAmmo);
+					}
 				}
 			}
 		}

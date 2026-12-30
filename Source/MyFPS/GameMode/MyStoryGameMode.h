@@ -10,4 +10,6 @@ class MYFPS_API AMyStoryGameMode : public AGameModeBase
 
 public:
 	AMyStoryGameMode();
+
+	virtual void SetPlayerDefaults(APawn* PlayerPawn) override;
 };

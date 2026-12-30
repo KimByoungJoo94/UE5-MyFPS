@@ -18,6 +18,7 @@
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Perception/AISense_Hearing.h"
 #include "Sound/SoundBase.h"
 
 #include "Character/MyCharacter.h"
@@ -356,6 +357,20 @@ void UMyWeaponAttackSubsystem::ValidateAndApplyHitscanAttack(
 			continue;
 		}
 
+		if (InInstigatorActor && TargetActor != InInstigatorActor &&
+			AMyCharacter::EvaluateAttitudeBetweenActors(InInstigatorActor, TargetActor) == ETeamAttitude::Friendly)
+		{
+			continue;
+		}
+
+		if (const AMyCharacter* TargetCharacter = Cast<AMyCharacter>(TargetActor))
+		{
+			if (TargetCharacter->IsDamageInvulnerable() || TargetCharacter->IsAlive() == false)
+			{
+				continue;
+			}
+		}
+
 		UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(TargetActor);
 		if (TargetASC == nullptr)
 		{
@@ -371,6 +386,16 @@ void UMyWeaponAttackSubsystem::ValidateAndApplyHitscanAttack(
 			InCauserActor,
 			&Pair.Value.RepresentativeHit,
 			nullptr);
+
+		if (AMyCharacter* DamagedCharacter = Cast<AMyCharacter>(TargetActor))
+		{
+			DamagedCharacter->NotifyDamagedByActor(InInstigatorActor, Pair.Value.TotalDamage);
+		}
+	}
+
+	if (InInstigatorActor)
+	{
+		UAISense_Hearing::ReportNoiseEvent(World, InServerViewLocation, 1.0f, InInstigatorActor, 2200.0f);
 	}
 }
 
@@ -441,6 +466,20 @@ bool UMyWeaponAttackSubsystem::ExecuteRadialAttack(
 			continue;
 		}
 
+		if (InInstigatorPawn && TargetActor != InInstigatorPawn &&
+			AMyCharacter::EvaluateAttitudeBetweenActors(InInstigatorPawn, TargetActor) == ETeamAttitude::Friendly)
+		{
+			continue;
+		}
+
+		if (const AMyCharacter* TargetCharacter = Cast<AMyCharacter>(TargetActor))
+		{
+			if (TargetCharacter->IsDamageInvulnerable() || TargetCharacter->IsAlive() == false)
+			{
+				continue;
+			}
+		}
+
 		UAbilitySystemComponent* TargetASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(TargetActor);
 		if (TargetASC == nullptr)
 		{
@@ -476,7 +515,17 @@ bool UMyWeaponAttackSubsystem::ExecuteRadialAttack(
 				InCauserActor,
 				nullptr,
 				&InOrigin);
+
+			if (AMyCharacter* DamagedCharacter = Cast<AMyCharacter>(TargetActor))
+			{
+				DamagedCharacter->NotifyDamagedByActor(InInstigatorPawn, FinalDamage);
+			}
 		}
+	}
+
+	if (InInstigatorPawn)
+	{
+		UAISense_Hearing::ReportNoiseEvent(World, InOrigin, 1.25f, InInstigatorPawn, 2800.0f);
 	}
 
 	return true;
