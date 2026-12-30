@@ -382,6 +382,87 @@ void UMyEquipmentComponent::RequestToggleFireMode()
 	}
 }
 
+void UMyEquipmentComponent::SyncEquippedStateToInventory()
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return;
+	}
+
+	SyncEquippedWeaponAmmoToInventory();
+	SyncEquippedWeaponFireModeToInventory();
+}
+
+void UMyEquipmentComponent::ReleaseEquippedWeaponForDeathCleanup()
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return;
+	}
+
+	UnequipCurrentWeapon();
+	ActiveSlotIndex = INDEX_NONE;
+}
+
+void UMyEquipmentComponent::RestoreSavedEquipmentState(
+	const TArray<int32>& InSavedWeaponSlotArray,
+	int32 InSavedActiveSlotIndex,
+	FName InSavedThrowableRowName)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return;
+	}
+
+	const UMyInventoryComponent* InventoryComponent = ResolveInventoryComponent();
+	WeaponSlotArray.Init(INDEX_NONE, MaxWeaponSlotCount);
+	if (InventoryComponent != nullptr)
+	{
+		const int32 CopyCount = FMath::Min(MaxWeaponSlotCount, InSavedWeaponSlotArray.Num());
+		for (int32 SlotIndex = 0; SlotIndex < CopyCount; ++SlotIndex)
+		{
+			const int32 CandidateInstanceId = InSavedWeaponSlotArray[SlotIndex];
+			const FMyInventoryItem* FoundItem = InventoryComponent->FindItemById(CandidateInstanceId);
+			const FMyItemTableRowData* RowData = InventoryComponent->FindItemRowData(CandidateInstanceId);
+			if (FoundItem && FoundItem->IsValid() && RowData && RowData->ItemType == EMyItemType::Weapon)
+			{
+				WeaponSlotArray[SlotIndex] = CandidateInstanceId;
+			}
+		}
+	}
+	OnRep_WeaponSlotArray();
+
+	ThrowableSlotRowName = NAME_None;
+	if (InventoryComponent != nullptr)
+	{
+		if (InSavedThrowableRowName.IsNone() == false && InventoryComponent->GetItemCountByRowName(InSavedThrowableRowName) > 0)
+		{
+			ThrowableSlotRowName = InSavedThrowableRowName;
+		}
+		else
+		{
+			const int32 FallbackThrowableId = InventoryComponent->FindHighestPriorityThrowableItemId();
+			if (const FMyInventoryItem* FallbackItem = InventoryComponent->FindItemById(FallbackThrowableId))
+			{
+				ThrowableSlotRowName = FallbackItem->ItemRowName;
+			}
+		}
+	}
+	OnRep_ThrowableSlotRowName();
+
+	if (WeaponSlotArray.IsValidIndex(InSavedActiveSlotIndex) && WeaponSlotArray[InSavedActiveSlotIndex] != INDEX_NONE)
+	{
+		ActivateSlot(InSavedActiveSlotIndex);
+	}
+	else
+	{
+		ActivateSlot(INDEX_NONE);
+	}
+}
+
 bool UMyEquipmentComponent::ActivateSlot(int32 InSlotIndex)
 {
 	AActor* OwnerActor = GetOwner();

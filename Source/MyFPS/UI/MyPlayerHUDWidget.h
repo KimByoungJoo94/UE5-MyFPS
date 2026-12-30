@@ -21,6 +21,7 @@ public:
 	void UpdateThrowable(bool bInHasThrowable, const FText& InThrowableName, int32 InThrowableCount);
 	void UpdateInteractionPrompt(bool bInVisible, const FText& InPromptText);
 	void UpdateCrosshair(bool bInVisible, float InOpacity = 1.0f);
+	void UpdateRespawnCountdown(bool bInVisible, float InRemainingSeconds);
 
 protected:
 	virtual void NativeConstruct() override;
@@ -32,6 +33,7 @@ private:
 	void RefreshGrenadeWidgets();
 	void RefreshInteractionWidgets();
 	void RefreshCrosshairWidgets();
+	void RefreshRespawnWidgets();
 
 protected:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
@@ -67,6 +69,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UTextBlock> InteractionPromptText;
 
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> RespawnContainer;
+
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RespawnCountdownText;
+
 private:
 	float CachedCurrentHealth = 100.0f;
 	float CachedMaxHealth = 100.0f;
@@ -81,4 +89,6 @@ private:
 	FText CachedInteractionText;
 	bool bCachedCrosshairVisible = true;
 	float CachedCrosshairOpacity = 1.0f;
+	bool bCachedRespawnVisible = false;
+	int32 CachedRespawnSeconds = 0;
 };

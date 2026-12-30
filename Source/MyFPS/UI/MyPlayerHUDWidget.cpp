@@ -57,6 +57,20 @@ void UMyPlayerHUDWidget::UpdateCrosshair(bool bInVisible, float InOpacity)
 	RefreshCrosshairWidgets();
 }
 
+void UMyPlayerHUDWidget::UpdateRespawnCountdown(bool bInVisible, float InRemainingSeconds)
+{
+	const bool bNewVisible = bInVisible && InRemainingSeconds > 0.0f;
+	const int32 NewDisplaySeconds = bNewVisible ? FMath::Max(1, FMath::CeilToInt(InRemainingSeconds)) : 0;
+	if (bCachedRespawnVisible == bNewVisible && CachedRespawnSeconds == NewDisplaySeconds)
+	{
+		return;
+	}
+
+	bCachedRespawnVisible = bNewVisible;
+	CachedRespawnSeconds = NewDisplaySeconds;
+	RefreshRespawnWidgets();
+}
+
 void UMyPlayerHUDWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -67,6 +81,7 @@ void UMyPlayerHUDWidget::NativeConstruct()
 	RefreshGrenadeWidgets();
 	RefreshInteractionWidgets();
 	RefreshCrosshairWidgets();
+	RefreshRespawnWidgets();
 }
 
 void UMyPlayerHUDWidget::RefreshHealthWidgets()
@@ -184,5 +199,20 @@ void UMyPlayerHUDWidget::RefreshCrosshairWidgets()
 	if (bCachedCrosshairVisible)
 	{
 		CrosshairContainer->SetRenderOpacity(CachedCrosshairOpacity);
+	}
+}
+
+void UMyPlayerHUDWidget::RefreshRespawnWidgets()
+{
+	if (RespawnContainer)
+	{
+		RespawnContainer->SetVisibility(
+			bCachedRespawnVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	if (RespawnCountdownText && bCachedRespawnVisible)
+	{
+		RespawnCountdownText->SetText(
+			FText::FromString(FString::Printf(TEXT("%d초 후 부활"), CachedRespawnSeconds)));
 	}
 }

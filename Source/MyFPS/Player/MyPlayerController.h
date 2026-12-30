@@ -32,6 +32,9 @@ public:
 	void OpenInventory();
 	void CloseInventory();
 
+	void NotifyRespawnCountdownStarted(float InCountdownDuration);
+	void NotifyRespawnCountdownStopped();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void BeginPlayingState() override;
@@ -59,6 +62,13 @@ private:
 	void RefreshPlayerHUDGrenadeCount();
 	void RefreshPlayerHUDInteractionPrompt();
 	void RefreshPlayerHUDCrosshair();
+	void RefreshPlayerHUDRespawnCountdown();
+
+	UFUNCTION(Client, Reliable)
+	void ClientStartRespawnCountdown(float InCountdownDuration);
+
+	UFUNCTION(Client, Reliable)
+	void ClientStopRespawnCountdown();
 
 	void BindToInventoryComponent();
 	void UnbindFromInventoryComponent();
@@ -107,4 +117,6 @@ private:
 	FText CachedInteractionText;
 	bool bCachedCrosshairVisible = true;
 	float CachedCrosshairOpacity = 1.0f;
+	bool bRespawnCountdownActive = false;
+	double RespawnCountdownEndRealTime = 0.0;
 };

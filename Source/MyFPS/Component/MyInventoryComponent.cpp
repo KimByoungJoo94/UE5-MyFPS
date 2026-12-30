@@ -265,6 +265,29 @@ int32 UMyInventoryComponent::AddItem(FName InItemRowName, int32 InCount, int32 I
 	return ResultInstanceId;
 }
 
+void UMyInventoryComponent::RestoreSavedItems(const TArray<FMyInventoryItem>& InSavedItemArray, int32 InNextInstanceId)
+{
+	const AActor* OwnerActor = GetOwner();
+	if (OwnerActor == nullptr || OwnerActor->HasAuthority() == false)
+	{
+		return;
+	}
+
+	ItemArray = InSavedItemArray;
+
+	int32 ComputedNextId = FMath::Max(1, InNextInstanceId);
+	for (const FMyInventoryItem& Entry : ItemArray)
+	{
+		if (Entry.InstanceId >= ComputedNextId)
+		{
+			ComputedNextId = Entry.InstanceId + 1;
+		}
+	}
+	NextInstanceId = ComputedNextId;
+
+	OnRep_ItemArray();
+}
+
 bool UMyInventoryComponent::RemoveItemById(int32 InInstanceId, int32 InCount)
 {
 	const AActor* OwnerActor = GetOwner();

@@ -2,6 +2,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
+#include "Engine/World.h"
 #include "GameplayEffectTypes.h"
 #include "Misc/PackageName.h"
 
@@ -44,6 +45,7 @@ void AMyPlayerController::PlayerTick(float DeltaTime)
 
 	RefreshPlayerHUDInteractionPrompt();
 	RefreshPlayerHUDCrosshair();
+	RefreshPlayerHUDRespawnCountdown();
 }
 
 void AMyPlayerController::ToggleInventory()
@@ -144,6 +146,7 @@ void AMyPlayerController::OnPossess(APawn* InPawn)
 
 	ResetIgnoreMoveInput();
 	ResetIgnoreLookInput();
+	NotifyRespawnCountdownStopped();
 
 	EnsurePlayerHUDInitialized();
 	BindPlayerHUDToAbilitySystem();
@@ -171,6 +174,11 @@ void AMyPlayerController::AcknowledgePossession(APawn* InPawn)
 
 	ResetIgnoreMoveInput();
 	ResetIgnoreLookInput();
+	bRespawnCountdownActive = false;
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->UpdateRespawnCountdown(false, 0.0f);
+	}
 
 	EnsurePlayerHUDInitialized();
 	BindPlayerHUDToAbilitySystem();
@@ -561,6 +569,76 @@ void AMyPlayerController::RefreshPlayerHUDCrosshair()
 		CachedCrosshairOpacity = NewOpacity;
 		PlayerHUDWidget->UpdateCrosshair(bNewVisible, NewOpacity);
 	}
+}
+
+void AMyPlayerController::NotifyRespawnCountdownStarted(float InCountdownDuration)
+{
+	if (InCountdownDuration <= 0.0f)
+	{
+		return;
+	}
+
+	ClientStartRespawnCountdown(InCountdownDuration);
+}
+
+void AMyPlayerController::NotifyRespawnCountdownStopped()
+{
+	bRespawnCountdownActive = false;
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->UpdateRespawnCountdown(false, 0.0f);
+	}
+
+	if (HasAuthority() && IsLocalController() == false)
+	{
+		ClientStopRespawnCountdown();
+	}
+}
+
+void AMyPlayerController::ClientStartRespawnCountdown_Implementation(float InCountdownDuration)
+{
+	EnsurePlayerHUDInitialized();
+
+	const UWorld* World = GetWorld();
+	const double CurrentRealTime = World ? static_cast<double>(World->GetRealTimeSeconds()) : 0.0;
+	RespawnCountdownEndRealTime = CurrentRealTime + static_cast<double>(FMath::Max(0.1f, InCountdownDuration));
+	bRespawnCountdownActive = true;
+	RefreshPlayerHUDRespawnCountdown();
+}
+
+void AMyPlayerController::ClientStopRespawnCountdown_Implementation()
+{
+	bRespawnCountdownActive = false;
+	if (PlayerHUDWidget)
+	{
+		PlayerHUDWidget->UpdateRespawnCountdown(false, 0.0f);
+	}
+}
+
+void AMyPlayerController::RefreshPlayerHUDRespawnCountdown()
+{
+	if (IsLocalController() == false || PlayerHUDWidget == nullptr)
+	{
+		return;
+	}
+
+	if (bRespawnCountdownActive == false)
+	{
+		PlayerHUDWidget->UpdateRespawnCountdown(false, 0.0f);
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	const double CurrentRealTime = World ? static_cast<double>(World->GetRealTimeSeconds()) : 0.0;
+	const float RemainingSeconds = static_cast<float>(FMath::Max(0.0, RespawnCountdownEndRealTime - CurrentRealTime));
+	if (RemainingSeconds <= KINDA_SMALL_NUMBER)
+	{
+		bRespawnCountdownActive = false;
+		PlayerHUDWidget->UpdateRespawnCountdown(false, 0.0f);
+		return;
+	}
+
+	PlayerHUDWidget->UpdateRespawnCountdown(true, RemainingSeconds);
 }
 
 void AMyPlayerController::BindToInventoryComponent()

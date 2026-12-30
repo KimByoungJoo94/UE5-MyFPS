@@ -23,6 +23,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	const TArray<FMyInventoryItem>& GetItemArray() const { return ItemArray; }
+	int32 GetNextInstanceId() const { return NextInstanceId; }
 	const FMyInventoryItem* FindItemById(int32 InInstanceId) const;
 	const FMyItemTableRowData* FindItemRowData(int32 InInstanceId) const;
 	int32 GetItemCountByRowName(FName InItemRowName) const;
@@ -31,6 +32,7 @@ public:
 	int32 FindHighestPriorityThrowableItemId() const;
 
 	int32 AddItem(FName InItemRowName, int32 InCount = 1, int32 InInitialAmmo = INDEX_NONE);
+	void RestoreSavedItems(const TArray<FMyInventoryItem>& InSavedItemArray, int32 InNextInstanceId);
 	bool RemoveItemById(int32 InInstanceId, int32 InCount = 1);
 	bool ConsumeItemByRowName(FName InItemRowName, int32 InCount = 1);
 	int32 ConsumeAmmoByWeaponType(const FGameplayTag& InWeaponTypeTag, int32 InMaxAmountToConsume);

@@ -44,6 +44,12 @@ public:
 	void RequestActivateSlot(int32 InSlotIndex);
 	bool ToggleEquippedWeaponFireMode();
 	void RequestToggleFireMode();
+	void SyncEquippedStateToInventory();
+	void ReleaseEquippedWeaponForDeathCleanup();
+	void RestoreSavedEquipmentState(
+		const TArray<int32>& InSavedWeaponSlotArray,
+		int32 InSavedActiveSlotIndex,
+		FName InSavedThrowableRowName);
 
 public:
 	FOnEquippedWeaponChanged OnEquippedWeaponChanged;

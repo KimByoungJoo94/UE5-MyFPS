@@ -18,6 +18,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
@@ -40,6 +41,7 @@
 #include "Data/DataAsset/MyPlayerInputDataAsset.h"
 #include "Data/DataAsset/MyWeaponAnimDataAsset.h"
 #include "Data/DataTable/MyWeaponRecoilTableRowData.h"
+#include "GameMode/MyRespawnGameModeInterface.h"
 #include "Item/MyFieldItem.h"
 #include "MyFPS.h"
 #include "Player/MyPlayerCameraManager.h"
@@ -746,6 +748,7 @@ void AMyPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(DeathRagdollTimerHandle);
+		World->GetTimerManager().ClearTimer(DeathSettleCheckTimerHandle);
 	}
 
 	UninitializeAbilitySystem();
@@ -2311,6 +2314,16 @@ void AMyPlayerCharacter::OnHealthAttributeSetOutOfHealth(AActor* InInstigator, A
 		AbilitySystemComponent->AddLooseGameplayTag(MyGameplayTags::State_Character_Dead);
 	}
 
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->SyncEquippedStateToInventory();
+	}
+
+	if (AMyPlayerState* MyPlayerState = GetPlayerState<AMyPlayerState>())
+	{
+		MyPlayerState->SaveLoadoutFromCharacter(this);
+	}
+
 	FVector HitOrigin = GetActorLocation() + GetActorForwardVector() * 100.0f;
 	if (IsValid(InCauser))
 	{
@@ -2329,7 +2342,34 @@ void AMyPlayerCharacter::OnHealthAttributeSetOutOfHealth(AActor* InInstigator, A
 
 	const FVector HitSourceFromActorDir = -IncomingHitDir;
 	const EMyPlayerDeathMotion ChosenMotion = SelectDeathMotionFromHitDirection(HitSourceFromActorDir);
+	bServerRespawnRequested = false;
 	MulticastOnPlayerDeath(ChosenMotion, IncomingHitDir);
+}
+
+void AMyPlayerCharacter::PrepareCorpseBeforeRespawn(float InCorpseLifeSpan)
+{
+	if (HasAuthority() == false)
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DeathRagdollTimerHandle);
+		World->GetTimerManager().ClearTimer(DeathSettleCheckTimerHandle);
+	}
+
+	if (EquipmentComponent)
+	{
+		EquipmentComponent->ReleaseEquippedWeaponForDeathCleanup();
+	}
+
+	UninitializeAbilitySystem();
+
+	if (InCorpseLifeSpan > 0.0f)
+	{
+		SetLifeSpan(InCorpseLifeSpan);
+	}
 }
 
 EMyPlayerDeathMotion AMyPlayerCharacter::SelectDeathMotionFromHitDirection(const FVector& InHitSourceDirection) const
@@ -2400,8 +2440,11 @@ void AMyPlayerCharacter::MulticastOnPlayerDeath_Implementation(EMyPlayerDeathMot
 	bIsDead = true;
 	bLocalDeathPresentationStarted = true;
 	bDeathRagdollActive = false;
+	bDeathRagdollSettled = false;
 	bHasDeathCameraHeadBaseline = false;
 	DeathCameraElapsedSeconds = 0.0f;
+	ServerRagdollElapsedSeconds = 0.0f;
+	ServerRagdollStillAccumulatedSeconds = 0.0f;
 	LastDeathHitDirection = InHitDirection.GetSafeNormal();
 
 	bWantsToPrimaryAttack = false;
@@ -2461,6 +2504,8 @@ void AMyPlayerCharacter::MulticastOnPlayerDeath_Implementation(EMyPlayerDeathMot
 	{
 		FirstPersonMesh->SetVisibility(false, true);
 		FirstPersonMesh->SetHiddenInGame(true);
+		FirstPersonMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+		FirstPersonMesh->SetComponentTickEnabled(false);
 	}
 
 	if (AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr)
@@ -2550,12 +2595,137 @@ void AMyPlayerCharacter::OnDeathRagdollTimerElapsed()
 				true);
 		}
 	}
+
+	if (HasAuthority())
+	{
+		ServerRagdollElapsedSeconds = 0.0f;
+		ServerRagdollStillAccumulatedSeconds = 0.0f;
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(
+				DeathSettleCheckTimerHandle,
+				this,
+				&ThisClass::OnServerDeathSettleCheckTimerTick,
+				0.05f,
+				true);
+		}
+		else
+		{
+			FinalizeServerDeathSettledAndRequestRespawn();
+		}
+	}
+}
+
+void AMyPlayerCharacter::OnServerDeathSettleCheckTimerTick()
+{
+	if (HasAuthority() == false || bServerRespawnRequested)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(DeathSettleCheckTimerHandle);
+		}
+		return;
+	}
+
+	constexpr float CheckInterval = 0.05f;
+	ServerRagdollElapsedSeconds += CheckInterval;
+
+	if (ServerRagdollElapsedSeconds >= MaxRagdollSettleWaitSeconds)
+	{
+		FinalizeServerDeathSettledAndRequestRespawn();
+		return;
+	}
+
+	if (ServerRagdollElapsedSeconds < MinRagdollSettleCheckDelay)
+	{
+		return;
+	}
+
+	const USkeletalMeshComponent* ThirdPersonMesh = GetMesh();
+	if (ThirdPersonMesh == nullptr)
+	{
+		FinalizeServerDeathSettledAndRequestRespawn();
+		return;
+	}
+
+	static const FName PelvisBoneName(TEXT("pelvis"));
+	static const FName HeadBoneName(TEXT("head"));
+
+	const FVector PelvisLinVel = ThirdPersonMesh->GetPhysicsLinearVelocity(PelvisBoneName);
+	const FVector HeadLinVel = ThirdPersonMesh->GetPhysicsLinearVelocity(HeadBoneName);
+	const FVector HeadAngVelDeg = ThirdPersonMesh->GetPhysicsAngularVelocityInDegrees(HeadBoneName);
+
+	const float LinearThresholdSq = FMath::Square(RagdollSettleLinearSpeedThreshold);
+	const float AngularThresholdSq = FMath::Square(RagdollSettleAngularSpeedThresholdDeg);
+
+	const bool bIsNearlyStill =
+		(PelvisLinVel.SizeSquared() <= LinearThresholdSq) &&
+		(HeadLinVel.SizeSquared() <= LinearThresholdSq) &&
+		(HeadAngVelDeg.SizeSquared() <= AngularThresholdSq);
+
+	if (bIsNearlyStill)
+	{
+		ServerRagdollStillAccumulatedSeconds += CheckInterval;
+		if (ServerRagdollStillAccumulatedSeconds >= RagdollSettleHoldDuration)
+		{
+			FinalizeServerDeathSettledAndRequestRespawn();
+		}
+	}
+	else
+	{
+		ServerRagdollStillAccumulatedSeconds = 0.0f;
+	}
+}
+
+void AMyPlayerCharacter::FinalizeServerDeathSettledAndRequestRespawn()
+{
+	if (HasAuthority() == false || bServerRespawnRequested)
+	{
+		return;
+	}
+
+	bServerRespawnRequested = true;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DeathSettleCheckTimerHandle);
+	}
+
+	MulticastOnPlayerDeathSettled();
+
+	if (UWorld* World = GetWorld())
+	{
+		if (IMyRespawnGameModeInterface* RespawnGameMode = Cast<IMyRespawnGameModeInterface>(World->GetAuthGameMode()))
+		{
+			RespawnGameMode->RequestPlayerRespawnAfterDeath(GetController(), this);
+		}
+	}
+}
+
+void AMyPlayerCharacter::MulticastOnPlayerDeathSettled_Implementation()
+{
+	bDeathRagdollSettled = true;
+
+	if (USkeletalMeshComponent* ThirdPersonMesh = GetMesh())
+	{
+		ThirdPersonMesh->PutAllRigidBodiesToSleep();
+		ThirdPersonMesh->SetSimulatePhysics(false);
+	}
 }
 
 void AMyPlayerCharacter::UpdateDeathFirstPersonCamera(float InDeltaTime, FMinimalViewInfo& InOutCameraView)
 {
 	const float SafeDeltaTime = FMath::Max(InDeltaTime, 0.0f);
 	DeathCameraElapsedSeconds += SafeDeltaTime;
+
+	if (bDeathRagdollSettled)
+	{
+		CurrentDeathCameraFOV = FMath::FInterpTo(CurrentDeathCameraFOV, 90.0f, SafeDeltaTime, 10.0f);
+		InOutCameraView.Location = CurrentDeathCameraLocation;
+		InOutCameraView.Rotation = CurrentDeathCameraQuat.Rotator();
+		InOutCameraView.FOV = CurrentDeathCameraFOV;
+		InOutCameraView.bUseFirstPersonParameters = false;
+		return;
+	}
 
 	FVector DesiredLocation = CurrentDeathCameraLocation;
 	FQuat DesiredQuat = CurrentDeathCameraQuat;
