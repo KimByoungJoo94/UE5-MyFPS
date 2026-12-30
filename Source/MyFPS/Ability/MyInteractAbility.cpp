@@ -15,6 +15,8 @@ UMyInteractAbility::UMyInteractAbility()
 	FGameplayTagContainer AssetTagContainer;
 	AssetTagContainer.AddTag(MyGameplayTags::Ability_Interaction);
 	SetAssetTags(AssetTagContainer);
+
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Character_Dead);
 }
 
 bool UMyInteractAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

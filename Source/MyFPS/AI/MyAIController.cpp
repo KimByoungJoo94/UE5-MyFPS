@@ -158,7 +158,13 @@ void AMyAIController::RefreshPerceptionAndBehaviorFromNPC(AMyNPC* InNPC)
 	}
 
 	UBehaviorTree* TargetBehaviorTree = InNPC->ResolveBehaviorTreeAsset();
-	if (TargetBehaviorTree == nullptr)
+	const bool bHasValidAssetTree = TargetBehaviorTree != nullptr &&
+		TargetBehaviorTree->RootNode != nullptr &&
+		TargetBehaviorTree->RootNode->Children.Num() > 0 &&
+		(TargetBehaviorTree->RootNode->Children[0].ChildTask != nullptr ||
+			TargetBehaviorTree->RootNode->Children[0].ChildComposite != nullptr);
+
+	if (bHasValidAssetTree == false)
 	{
 		TargetBehaviorTree = GetOrCreateRuntimeFallbackBehaviorTree();
 	}
@@ -440,19 +446,23 @@ void AMyAIController::PopulateBehaviorTreeRoot(
 	InOutBehaviorTree.RootDecoratorOps.Reset();
 
 	UBTComposite_Selector* RootSelector = NewObject<UBTComposite_Selector>(&InOutBehaviorTree);
+	RootSelector->ClearFlags(RF_Transient);
 	RootSelector->NodeName = TEXT("NPC Combat Root");
 
 	UMyBTService_UpdateCombat* CombatService = NewObject<UMyBTService_UpdateCombat>(&InOutBehaviorTree);
+	CombatService->ClearFlags(RF_Transient);
 	RootSelector->Services.Add(CombatService);
 
 	// Branch 0: Reload Weapon when magazine is empty
 	{
 		FBTCompositeChild ReloadChild;
 		UMyBTTask_ReloadWeapon* ReloadTask = NewObject<UMyBTTask_ReloadWeapon>(&InOutBehaviorTree);
+		ReloadTask->ClearFlags(RF_Transient);
 		ReloadChild.ChildTask = ReloadTask;
 
 		UMyBTDecorator_BlackboardCondition* NeedsReloadDecorator =
 			NewObject<UMyBTDecorator_BlackboardCondition>(&InOutBehaviorTree);
+		NeedsReloadDecorator->ClearFlags(RF_Transient);
 		NeedsReloadDecorator->ConfigureCondition(
 			MyAIBlackboardKeys::NeedsReload,
 			EMyBTBlackboardCheckMode::BoolIsTrue,
@@ -467,10 +477,12 @@ void AMyAIController::PopulateBehaviorTreeRoot(
 	{
 		FBTCompositeChild EngageChild;
 		UMyBTTask_EngageTarget* EngageTask = NewObject<UMyBTTask_EngageTarget>(&InOutBehaviorTree);
+		EngageTask->ClearFlags(RF_Transient);
 		EngageChild.ChildTask = EngageTask;
 
 		UMyBTDecorator_BlackboardCondition* HasTargetDecorator =
 			NewObject<UMyBTDecorator_BlackboardCondition>(&InOutBehaviorTree);
+		HasTargetDecorator->ClearFlags(RF_Transient);
 		HasTargetDecorator->ConfigureCondition(
 			MyAIBlackboardKeys::TargetActor,
 			EMyBTBlackboardCheckMode::ObjectIsSet,
@@ -484,14 +496,18 @@ void AMyAIController::PopulateBehaviorTreeRoot(
 	// Branch 2: Patrol / Guard Idle Sequence
 	{
 		UBTComposite_Sequence* PatrolSequence = NewObject<UBTComposite_Sequence>(&InOutBehaviorTree);
+		PatrolSequence->ClearFlags(RF_Transient);
 		PatrolSequence->NodeName = TEXT("Patrol Around Home");
 
 		FBTCompositeChild MovePatrolChild;
-		MovePatrolChild.ChildTask = NewObject<UMyBTTask_PatrolAroundHome>(&InOutBehaviorTree);
+		UMyBTTask_PatrolAroundHome* PatrolTask = NewObject<UMyBTTask_PatrolAroundHome>(&InOutBehaviorTree);
+		PatrolTask->ClearFlags(RF_Transient);
+		MovePatrolChild.ChildTask = PatrolTask;
 		PatrolSequence->Children.Add(MovePatrolChild);
 
 		FBTCompositeChild WaitChild;
 		UBTTask_Wait* WaitTask = NewObject<UBTTask_Wait>(&InOutBehaviorTree);
+		WaitTask->ClearFlags(RF_Transient);
 		WaitTask->WaitTime = 2.2f;
 		WaitTask->RandomDeviation = 0.8f;
 		WaitChild.ChildTask = WaitTask;

@@ -32,6 +32,7 @@ UMyFireAbility::UMyFireAbility()
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Equipping);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Reloading);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_ThrowingGrenade);
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Character_Dead);
 }
 
 bool UMyFireAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

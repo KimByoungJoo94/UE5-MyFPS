@@ -24,6 +24,7 @@ UMyHoldBreathAbility::UMyHoldBreathAbility()
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Reloading);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Movement_Sprinting);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Movement_Sliding);
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Character_Dead);
 }
 
 bool UMyHoldBreathAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

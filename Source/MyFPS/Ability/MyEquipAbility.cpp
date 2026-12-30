@@ -20,6 +20,7 @@ UMyEquipAbility::UMyEquipAbility()
 	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_Reload);
 	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_HoldBreath);
 	CancelAbilitiesWithTag.AddTag(MyGameplayTags::Ability_Weapon_ThrowGrenade);
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Character_Dead);
 
 	FAbilityTriggerData& TriggerData = AbilityTriggers.AddDefaulted_GetRef();
 	TriggerData.TriggerTag = MyGameplayTags::Event_Equipment_Equip;

@@ -3,22 +3,28 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
+#include "CollisionQueryParams.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "CoreGlobals.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "Math/RotationMatrix.h"
 #include "Math/UnrealMathUtility.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
@@ -26,6 +32,7 @@
 #include "Ability/MyHoldBreathAbility.h"
 #include "Ability/MyInteractAbility.h"
 #include "Ability/MyThrowGrenadeAbility.h"
+#include "Attribute/MyHealthAttributeSet.h"
 #include "Common/MyGameplayTags.h"
 #include "Component/MyCharacterMovementComponent.h"
 #include "Component/MyEquipmentComponent.h"
@@ -125,6 +132,48 @@ AMyPlayerCharacter::AMyPlayerCharacter(const FObjectInitializer& ObjectInitializ
 
 	InventoryComponent = CreateDefaultSubobject<UMyInventoryComponent>(TEXT("InventoryComponent"));
 	EquipmentComponent = CreateDefaultSubobject<UMyEquipmentComponent>(TEXT("EquipmentComponent"));
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathFront01(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01"));
+	if (DefaultDeathFront01.Succeeded())
+	{
+		DeathFrontAnimArray.Add(DefaultDeathFront01.Object);
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathFront02(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_02.MM_Death_Front_02"));
+	if (DefaultDeathFront02.Succeeded())
+	{
+		DeathFrontAnimArray.Add(DefaultDeathFront02.Object);
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathFront03(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_03.MM_Death_Front_03"));
+	if (DefaultDeathFront03.Succeeded())
+	{
+		DeathFrontAnimArray.Add(DefaultDeathFront03.Object);
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathBack01(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01.MM_Death_Back_01"));
+	if (DefaultDeathBack01.Succeeded())
+	{
+		DeathBackAnim = DefaultDeathBack01.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathLeft01(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Left_01.MM_Death_Left_01"));
+	if (DefaultDeathLeft01.Succeeded())
+	{
+		DeathLeftAnim = DefaultDeathLeft01.Object;
+	}
+
+	static const ConstructorHelpers::FObjectFinder<UAnimSequence> DefaultDeathRight01(
+		TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Right_01.MM_Death_Right_01"));
+	if (DefaultDeathRight01.Succeeded())
+	{
+		DeathRightAnim = DefaultDeathRight01.Object;
+	}
 }
 
 AMyFieldItem* AMyPlayerCharacter::FindBestInteractableFieldItem() const
@@ -194,6 +243,16 @@ void AMyPlayerCharacter::Tick(float DeltaSeconds)
 
 void AMyPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 {
+	if (bIsDead || bLocalDeathPresentationStarted)
+	{
+		Super::CalcCamera(DeltaTime, OutResult);
+		if (IsLocallyControlled())
+		{
+			UpdateDeathFirstPersonCamera(DeltaTime, OutResult);
+		}
+		return;
+	}
+
 	const bool bCurrentlySliding = IsSliding();
 	if (IsLocallyControlled() && FirstPersonMesh)
 	{
@@ -502,7 +561,7 @@ void AMyPlayerCharacter::OnFirstPersonMeshAnimInitialized()
 
 void AMyPlayerCharacter::RefreshEquipmentAnimation()
 {
-	if (bIsRefreshingEquipmentAnimation)
+	if (bIsRefreshingEquipmentAnimation || bIsDead || bLocalDeathPresentationStarted)
 	{
 		return;
 	}
@@ -684,6 +743,11 @@ void AMyPlayerCharacter::OnRep_PlayerState()
 
 void AMyPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(DeathRagdollTimerHandle);
+	}
+
 	UninitializeAbilitySystem();
 
 	Super::EndPlay(EndPlayReason);
@@ -837,6 +901,24 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 				bHealthInitialized = true;
 			}
 
+			if (UMyHealthAttributeSet* HealthAttributeSet = MyPlayerState->GetHealthAttributeSet())
+			{
+				if (BoundHealthAttributeSet.Get() != HealthAttributeSet || OutOfHealthDelegateHandle.IsValid() == false)
+				{
+					if (UMyHealthAttributeSet* PrevHealthSet = BoundHealthAttributeSet.Get())
+					{
+						if (OutOfHealthDelegateHandle.IsValid())
+						{
+							PrevHealthSet->OnOutOfHealth.Remove(OutOfHealthDelegateHandle);
+						}
+					}
+
+					BoundHealthAttributeSet = HealthAttributeSet;
+					OutOfHealthDelegateHandle = HealthAttributeSet->OnOutOfHealth.AddUObject(
+						this, &ThisClass::OnHealthAttributeSetOutOfHealth);
+				}
+			}
+
 			if (AbilitySystemComponent->FindAbilitySpecFromClass(UMyEquipAbility::StaticClass()) == nullptr)
 			{
 				AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(UMyEquipAbility::StaticClass(), 1));
@@ -862,19 +944,40 @@ void AMyPlayerCharacter::InitializeAbilitySystem()
 
 void AMyPlayerCharacter::UninitializeAbilitySystem()
 {
+	if (UMyHealthAttributeSet* HealthAttributeSet = BoundHealthAttributeSet.Get())
+	{
+		if (OutOfHealthDelegateHandle.IsValid())
+		{
+			HealthAttributeSet->OnOutOfHealth.Remove(OutOfHealthDelegateHandle);
+		}
+	}
+	OutOfHealthDelegateHandle.Reset();
+	BoundHealthAttributeSet.Reset();
+
 	if (UAbilitySystemComponent* AbilitySystemComponent = InitializedAbilitySystemComponent.Get())
 	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(MyGameplayTags::State_Character_Dead);
+		AbilitySystemComponent->RemoveLooseGameplayTag(MyGameplayTags::State_Weapon_Aiming);
+		AbilitySystemComponent->RemoveLooseGameplayTag(MyGameplayTags::State_Weapon_BreathExhausted);
+
 		if (AbilitySystemComponent->GetAvatarActor() == this)
 		{
 			AbilitySystemComponent->SetAvatarActor(nullptr);
 		}
 	}
 
+	bAimingTagApplied = false;
+	bBreathExhaustedTagApplied = false;
 	InitializedAbilitySystemComponent.Reset();
 }
 
 void AMyPlayerCharacter::MoveInput(const FInputActionValue& InValue)
 {
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
 	const FVector2D& MoveAxis = InValue.Get<FVector2D>();
 	const FRotator ControlYaw(0.0f, GetControlRotation().Yaw, 0.0f);
 	const FRotationMatrix ControlRotationMatrix(ControlYaw);
@@ -885,6 +988,11 @@ void AMyPlayerCharacter::MoveInput(const FInputActionValue& InValue)
 
 void AMyPlayerCharacter::LookInput(const FInputActionValue& InValue)
 {
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
 	const FVector2D& LookAxis = InValue.Get<FVector2D>();
 	const FRotator ControlRotBefore = GetControlRotation();
 
@@ -1216,6 +1324,10 @@ void AMyPlayerCharacter::ToggleCrouchInput()
 	{
 		return;
 	}
+	if (IsAlive() == false)
+	{
+		return;
+	}
 
 	if (const AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
 	{
@@ -1494,6 +1606,11 @@ void AMyPlayerCharacter::InteractInput()
 
 void AMyPlayerCharacter::InventoryInput()
 {
+	if (IsAlive() == false)
+	{
+		return;
+	}
+
 	bWantsToPrimaryAttack = false;
 	bWantsToAim = false;
 	StopHoldBreath();
@@ -2177,4 +2294,341 @@ FName AMyPlayerCharacter::GetNextUnarmedAttackSectionName(FName InCurrentSection
 	}
 
 	return NAME_None;
+}
+
+void AMyPlayerCharacter::OnHealthAttributeSetOutOfHealth(AActor* InInstigator, AActor* InCauser, float InDamageMagnitude)
+{
+	if (HasAuthority() == false || bIsDead)
+	{
+		return;
+	}
+
+	bIsDead = true;
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		AbilitySystemComponent->CancelAllAbilities();
+		AbilitySystemComponent->AddLooseGameplayTag(MyGameplayTags::State_Character_Dead);
+	}
+
+	FVector HitOrigin = GetActorLocation() + GetActorForwardVector() * 100.0f;
+	if (IsValid(InCauser))
+	{
+		HitOrigin = InCauser->GetActorLocation();
+	}
+	else if (IsValid(InInstigator))
+	{
+		HitOrigin = InInstigator->GetActorLocation();
+	}
+
+	FVector IncomingHitDir = (GetActorLocation() - HitOrigin).GetSafeNormal2D();
+	if (IncomingHitDir.IsNearlyZero())
+	{
+		IncomingHitDir = -GetActorForwardVector();
+	}
+
+	const FVector HitSourceFromActorDir = -IncomingHitDir;
+	const EMyPlayerDeathMotion ChosenMotion = SelectDeathMotionFromHitDirection(HitSourceFromActorDir);
+	MulticastOnPlayerDeath(ChosenMotion, IncomingHitDir);
+}
+
+EMyPlayerDeathMotion AMyPlayerCharacter::SelectDeathMotionFromHitDirection(const FVector& InHitSourceDirection) const
+{
+	const FVector SafeDir = InHitSourceDirection.GetSafeNormal2D();
+	if (SafeDir.IsNearlyZero())
+	{
+		return EMyPlayerDeathMotion::Front0;
+	}
+
+	const float ForwardDot = FVector::DotProduct(GetActorForwardVector(), SafeDir);
+	const float RightDot = FVector::DotProduct(GetActorRightVector(), SafeDir);
+
+	if (ForwardDot >= 0.45f)
+	{
+		const int32 VariantIndex = FMath::RandRange(0, 2);
+		if (VariantIndex == 1)
+		{
+			return EMyPlayerDeathMotion::Front1;
+		}
+		if (VariantIndex == 2)
+		{
+			return EMyPlayerDeathMotion::Front2;
+		}
+		return EMyPlayerDeathMotion::Front0;
+	}
+
+	if (ForwardDot <= -0.45f)
+	{
+		return EMyPlayerDeathMotion::Back;
+	}
+
+	return (RightDot < 0.0f) ? EMyPlayerDeathMotion::Left : EMyPlayerDeathMotion::Right;
+}
+
+UAnimSequence* AMyPlayerCharacter::ResolveDeathAnimSequence(EMyPlayerDeathMotion InDeathMotion) const
+{
+	switch (InDeathMotion)
+	{
+	case EMyPlayerDeathMotion::Front0:
+		return DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr;
+	case EMyPlayerDeathMotion::Front1:
+		return DeathFrontAnimArray.IsValidIndex(1)
+			? DeathFrontAnimArray[1].Get()
+			: (DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr);
+	case EMyPlayerDeathMotion::Front2:
+		return DeathFrontAnimArray.IsValidIndex(2)
+			? DeathFrontAnimArray[2].Get()
+			: (DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr);
+	case EMyPlayerDeathMotion::Back:
+		return DeathBackAnim ? DeathBackAnim.Get() : (DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr);
+	case EMyPlayerDeathMotion::Left:
+		return DeathLeftAnim ? DeathLeftAnim.Get() : (DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr);
+	case EMyPlayerDeathMotion::Right:
+		return DeathRightAnim ? DeathRightAnim.Get() : (DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr);
+	default:
+		return DeathFrontAnimArray.IsValidIndex(0) ? DeathFrontAnimArray[0].Get() : nullptr;
+	}
+}
+
+void AMyPlayerCharacter::MulticastOnPlayerDeath_Implementation(EMyPlayerDeathMotion InDeathMotion, FVector InHitDirection)
+{
+	if (bLocalDeathPresentationStarted)
+	{
+		return;
+	}
+
+	bIsDead = true;
+	bLocalDeathPresentationStarted = true;
+	bDeathRagdollActive = false;
+	bHasDeathCameraHeadBaseline = false;
+	DeathCameraElapsedSeconds = 0.0f;
+	LastDeathHitDirection = InHitDirection.GetSafeNormal();
+
+	bWantsToPrimaryAttack = false;
+	bWantsToAim = false;
+	bWantsToHoldBreath = false;
+	StopJumping();
+	StopHoldBreath();
+	StopSprinting();
+	SetAimingTagActive(false);
+	SetBreathExhaustedTagActive(false);
+	ResetWeaponRecoilState();
+
+	if (UAbilitySystemComponent* AbilitySystemComponent = GetAbilitySystemComponent())
+	{
+		AbilitySystemComponent->CancelAllAbilities();
+		AbilitySystemComponent->AddLooseGameplayTag(MyGameplayTags::State_Character_Dead);
+	}
+
+	if (IsLocallyControlled())
+	{
+		DeathCameraStartLocation = GetPawnViewLocation();
+		DeathCameraStartQuat = GetControlRotation().Quaternion();
+		CurrentDeathCameraFOV = CameraComponent ? CameraComponent->FieldOfView : 90.0f;
+
+		if (AMyPlayerController* MyPlayerController = GetController<AMyPlayerController>())
+		{
+			if (MyPlayerController->PlayerCameraManager)
+			{
+				DeathCameraStartLocation = MyPlayerController->PlayerCameraManager->GetCameraLocation();
+				DeathCameraStartQuat = MyPlayerController->PlayerCameraManager->GetCameraRotation().Quaternion();
+				CurrentDeathCameraFOV = MyPlayerController->PlayerCameraManager->GetFOVAngle();
+			}
+
+			MyPlayerController->CloseInventory();
+			MyPlayerController->FlushPressedKeys();
+			DisableInput(MyPlayerController);
+			MyPlayerController->SetIgnoreMoveInput(true);
+			MyPlayerController->SetIgnoreLookInput(true);
+		}
+
+		CurrentDeathCameraLocation = DeathCameraStartLocation;
+		CurrentDeathCameraQuat = DeathCameraStartQuat;
+	}
+
+	if (UCapsuleComponent* CapsuleComp = GetCapsuleComponent())
+	{
+		CapsuleComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+		MoveComp->DisableMovement();
+	}
+
+	if (FirstPersonMesh)
+	{
+		FirstPersonMesh->SetVisibility(false, true);
+		FirstPersonMesh->SetHiddenInGame(true);
+	}
+
+	if (AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr)
+	{
+		EquippedWeapon->SetAimVisualAlpha(0.0f);
+		if (USkeletalMeshComponent* WeaponFPMesh = EquippedWeapon->GetFirstPersonMeshComponent())
+		{
+			WeaponFPMesh->SetVisibility(false, true);
+			WeaponFPMesh->SetHiddenInGame(true);
+		}
+	}
+
+	USkeletalMeshComponent* ThirdPersonMesh = GetMesh();
+	if (ThirdPersonMesh && CameraComponent && IsLocallyControlled())
+	{
+		CameraComponent->bUsePawnControlRotation = false;
+		CameraComponent->AttachToComponent(
+			ThirdPersonMesh,
+			FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+			FName(TEXT("head")));
+		CameraComponent->SetRelativeLocationAndRotation(
+			FVector(-2.8f, 5.89f, 0.0f),
+			FRotator(0.0f, 90.0f, -90.0f));
+	}
+
+	if (ThirdPersonMesh)
+	{
+		ThirdPersonMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		ThirdPersonMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		ThirdPersonMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		ThirdPersonMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+
+		if (UAnimSequence* DeathSequence = ResolveDeathAnimSequence(InDeathMotion))
+		{
+			ThirdPersonMesh->PlayAnimation(DeathSequence, false);
+			ThirdPersonMesh->TickAnimation(0.0f, false);
+			ThirdPersonMesh->RefreshBoneTransforms();
+
+			if (ThirdPersonMesh->DoesSocketExist(FName(TEXT("head"))))
+			{
+				const FTransform HeadToEyeTransform(FRotator(0.0f, 90.0f, -90.0f), FVector(-2.8f, 5.89f, 0.0f));
+				const FTransform InitialHeadEyeWorld = HeadToEyeTransform * ThirdPersonMesh->GetSocketTransform(FName(TEXT("head")), RTS_World);
+				DeathInitialHeadEyeWorldQuat = InitialHeadEyeWorld.GetRotation();
+				bHasDeathCameraHeadBaseline = true;
+			}
+
+			const float BlendDelay = FMath::Max(0.15f, DeathSequence->GetPlayLength() * DeathRagdollBlendRatio);
+			if (UWorld* World = GetWorld())
+			{
+				World->GetTimerManager().SetTimer(
+					DeathRagdollTimerHandle,
+					this,
+					&ThisClass::OnDeathRagdollTimerElapsed,
+					BlendDelay,
+					false);
+			}
+			return;
+		}
+	}
+
+	OnDeathRagdollTimerElapsed();
+}
+
+void AMyPlayerCharacter::OnDeathRagdollTimerElapsed()
+{
+	if (bDeathRagdollActive)
+	{
+		return;
+	}
+
+	bDeathRagdollActive = true;
+
+	if (USkeletalMeshComponent* ThirdPersonMesh = GetMesh())
+	{
+		ThirdPersonMesh->SetCollisionProfileName(TEXT("Ragdoll"));
+		ThirdPersonMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		ThirdPersonMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		ThirdPersonMesh->SetAllBodiesSimulatePhysics(true);
+		ThirdPersonMesh->SetSimulatePhysics(true);
+		ThirdPersonMesh->WakeAllRigidBodies();
+
+		if (LastDeathHitDirection.IsNearlyZero() == false && DeathRagdollImpulseStrength > KINDA_SMALL_NUMBER)
+		{
+			ThirdPersonMesh->AddImpulse(
+				LastDeathHitDirection * DeathRagdollImpulseStrength,
+				FName(TEXT("spine_02")),
+				true);
+		}
+	}
+}
+
+void AMyPlayerCharacter::UpdateDeathFirstPersonCamera(float InDeltaTime, FMinimalViewInfo& InOutCameraView)
+{
+	const float SafeDeltaTime = FMath::Max(InDeltaTime, 0.0f);
+	DeathCameraElapsedSeconds += SafeDeltaTime;
+
+	FVector DesiredLocation = CurrentDeathCameraLocation;
+	FQuat DesiredQuat = CurrentDeathCameraQuat;
+
+	if (const USkeletalMeshComponent* ThirdPersonMesh = GetMesh())
+	{
+		static const FName HeadBoneName(TEXT("head"));
+		if (ThirdPersonMesh->DoesSocketExist(HeadBoneName))
+		{
+			const FTransform HeadToEyeTransform(FRotator(0.0f, 90.0f, -90.0f), FVector(-2.8f, 5.89f, 0.0f));
+			const FTransform CurrentHeadEyeWorld = HeadToEyeTransform * ThirdPersonMesh->GetSocketTransform(HeadBoneName, RTS_World);
+
+			if (bHasDeathCameraHeadBaseline == false)
+			{
+				DeathInitialHeadEyeWorldQuat = CurrentHeadEyeWorld.GetRotation();
+				bHasDeathCameraHeadBaseline = true;
+			}
+
+			DesiredLocation = CurrentHeadEyeWorld.GetLocation();
+
+			const FQuat HeadDeltaQuat = CurrentHeadEyeWorld.GetRotation() * DeathInitialHeadEyeWorldQuat.Inverse();
+			DesiredQuat = (HeadDeltaQuat * DeathCameraStartQuat).GetNormalized();
+
+			if (bDeathRagdollActive)
+			{
+				FRotator ClampedRot = DesiredQuat.Rotator();
+				ClampedRot.Pitch = FMath::Clamp(FRotator::NormalizeAxis(ClampedRot.Pitch), -80.0f, 80.0f);
+				ClampedRot.Roll = FMath::Clamp(FRotator::NormalizeAxis(ClampedRot.Roll), -75.0f, 75.0f);
+				DesiredQuat = ClampedRot.Quaternion();
+			}
+		}
+	}
+
+	if (const UWorld* World = GetWorld())
+	{
+		FCollisionQueryParams FloorTraceParams(SCENE_QUERY_STAT(PlayerDeathCameraFloorTrace), false, this);
+		if (const AMyWeapon* EquippedWeapon = EquipmentComponent ? EquipmentComponent->GetEquippedWeapon() : nullptr)
+		{
+			FloorTraceParams.AddIgnoredActor(EquippedWeapon);
+		}
+
+		FHitResult FloorHit;
+		const FVector TraceStart = DesiredLocation + FVector(0.0f, 0.0f, 55.0f);
+		const FVector TraceEnd = DesiredLocation - FVector(0.0f, 0.0f, 95.0f);
+		if (World->LineTraceSingleByChannel(FloorHit, TraceStart, TraceEnd, ECC_Visibility, FloorTraceParams))
+		{
+			DesiredLocation.Z = FMath::Max(DesiredLocation.Z, FloorHit.ImpactPoint.Z + DeathCameraMinGroundClearance);
+		}
+	}
+
+	const float StartBlendAlpha = FMath::InterpEaseInOut(
+		0.0f,
+		1.0f,
+		FMath::Clamp(DeathCameraElapsedSeconds / 0.16f, 0.0f, 1.0f),
+		1.5f);
+	const FVector BlendedTargetLocation = FMath::Lerp(DeathCameraStartLocation, DesiredLocation, StartBlendAlpha);
+
+	if (SafeDeltaTime > KINDA_SMALL_NUMBER)
+	{
+		const float LocationInterpSpeed = bDeathRagdollActive ? 14.0f : 28.0f;
+		const float RotationInterpSpeed = bDeathRagdollActive ? 7.0f : 16.0f;
+		CurrentDeathCameraLocation = FMath::VInterpTo(CurrentDeathCameraLocation, BlendedTargetLocation, SafeDeltaTime, LocationInterpSpeed);
+		CurrentDeathCameraQuat = FMath::QInterpTo(CurrentDeathCameraQuat, DesiredQuat, SafeDeltaTime, RotationInterpSpeed);
+		CurrentDeathCameraFOV = FMath::FInterpTo(CurrentDeathCameraFOV, 90.0f, SafeDeltaTime, 10.0f);
+	}
+	else
+	{
+		CurrentDeathCameraLocation = BlendedTargetLocation;
+		CurrentDeathCameraQuat = DesiredQuat;
+	}
+
+	InOutCameraView.Location = CurrentDeathCameraLocation;
+	InOutCameraView.Rotation = CurrentDeathCameraQuat.Rotator();
+	InOutCameraView.FOV = CurrentDeathCameraFOV;
+	InOutCameraView.bUseFirstPersonParameters = false;
 }

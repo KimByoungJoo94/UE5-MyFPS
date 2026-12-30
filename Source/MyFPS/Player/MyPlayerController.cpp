@@ -65,6 +65,12 @@ void AMyPlayerController::OpenInventory()
 		return;
 	}
 
+	const AMyPlayerCharacter* ControlledPlayerCharacter = Cast<AMyPlayerCharacter>(GetPawn());
+	if (ControlledPlayerCharacter == nullptr || ControlledPlayerCharacter->IsAlive() == false)
+	{
+		return;
+	}
+
 	EnsureInventoryWidgetInitialized();
 	if (InventoryWidget == nullptr)
 	{
@@ -136,6 +142,9 @@ void AMyPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
 
+	ResetIgnoreMoveInput();
+	ResetIgnoreLookInput();
+
 	EnsurePlayerHUDInitialized();
 	BindPlayerHUDToAbilitySystem();
 	BindPlayerHUDToEquipment();
@@ -159,6 +168,9 @@ void AMyPlayerController::OnUnPossess()
 void AMyPlayerController::AcknowledgePossession(APawn* InPawn)
 {
 	Super::AcknowledgePossession(InPawn);
+
+	ResetIgnoreMoveInput();
+	ResetIgnoreLookInput();
 
 	EnsurePlayerHUDInitialized();
 	BindPlayerHUDToAbilitySystem();
@@ -511,7 +523,9 @@ void AMyPlayerController::RefreshPlayerHUDInteractionPrompt()
 	}
 
 	const AMyPlayerCharacter* PlayerCharacter = bIsInventoryOpen ? nullptr : Cast<AMyPlayerCharacter>(GetPawn());
-	const AMyFieldItem* BestFieldItem = PlayerCharacter ? PlayerCharacter->FindBestInteractableFieldItem() : nullptr;
+	const AMyFieldItem* BestFieldItem = (PlayerCharacter && PlayerCharacter->IsAlive())
+		? PlayerCharacter->FindBestInteractableFieldItem()
+		: nullptr;
 	const bool bNewVisible = IsValid(BestFieldItem);
 	const FText NewPromptText = bNewVisible ? BestFieldItem->GetInteractionPromptText() : FText::GetEmpty();
 

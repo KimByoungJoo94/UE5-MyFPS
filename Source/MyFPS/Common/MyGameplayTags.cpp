@@ -24,5 +24,6 @@ namespace MyGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Sprinting, "State.Movement.Sprinting");
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Crouching, "State.Movement.Crouching");
 	UE_DEFINE_GAMEPLAY_TAG(State_Movement_Sliding, "State.Movement.Sliding");
+	UE_DEFINE_GAMEPLAY_TAG(State_Character_Dead, "State.Character.Dead");
 	UE_DEFINE_GAMEPLAY_TAG(Data_Damage, "Data.Damage");
 }

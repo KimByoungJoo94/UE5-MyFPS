@@ -8,14 +8,27 @@ class AMyWeapon;
 class UAbilitySystemComponent;
 class UAnimInstance;
 class UAnimMontage;
+class UAnimSequence;
 class UAnimSequenceBase;
 class UCameraComponent;
 class UInputComponent;
 class UMyEquipmentComponent;
+class UMyHealthAttributeSet;
 class UMyInventoryComponent;
 class USkeletalMeshComponent;
 struct FInputActionValue;
 struct FMinimalViewInfo;
+
+UENUM()
+enum class EMyPlayerDeathMotion : uint8
+{
+	Front0 = 0,
+	Front1,
+	Front2,
+	Back,
+	Left,
+	Right
+};
 
 UCLASS()
 class MYFPS_API AMyPlayerCharacter : public AMyCharacter
@@ -75,6 +88,15 @@ private:
 
 	UFUNCTION()
 	void OnFirstPersonMeshAnimInitialized();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastOnPlayerDeath(EMyPlayerDeathMotion InDeathMotion, FVector InHitDirection);
+
+	void OnHealthAttributeSetOutOfHealth(AActor* InInstigator, AActor* InCauser, float InDamageMagnitude);
+	EMyPlayerDeathMotion SelectDeathMotionFromHitDirection(const FVector& InHitDirection) const;
+	UAnimSequence* ResolveDeathAnimSequence(EMyPlayerDeathMotion InDeathMotion) const;
+	void OnDeathRagdollTimerElapsed();
+	void UpdateDeathFirstPersonCamera(float InDeltaTime, FMinimalViewInfo& InOutCameraView);
 
 	void MoveInput(const FInputActionValue& InValue);
 	void LookInput(const FInputActionValue& InValue);
@@ -141,6 +163,27 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Grenade")
 	TObjectPtr<UAnimMontage> GrenadeTossMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death")
+	TArray<TObjectPtr<UAnimSequence>> DeathFrontAnimArray;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death")
+	TObjectPtr<UAnimSequence> DeathBackAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death")
+	TObjectPtr<UAnimSequence> DeathLeftAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death")
+	TObjectPtr<UAnimSequence> DeathRightAnim;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death", meta = (ClampMin = "0.4", ClampMax = "1.0"))
+	float DeathRagdollBlendRatio = 0.82f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death", meta = (ClampMin = "0.0", ClampMax = "600.0"))
+	float DeathRagdollImpulseStrength = 160.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Death", meta = (ClampMin = "8.0", ClampMax = "40.0"))
+	float DeathCameraMinGroundClearance = 15.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|GrenadeThrow")
 	FVector GrenadeThrowCameraLocationOffset = FVector(6.0f, -1.0f, 6.5f);
@@ -375,4 +418,19 @@ private:
 	FName BufferedUnarmedAttackSectionName = NAME_None;
 	int32 BufferedUnarmedAttackMontageInstanceID = INDEX_NONE;
 	bool bHealthInitialized = false;
+
+	TWeakObjectPtr<UMyHealthAttributeSet> BoundHealthAttributeSet;
+	FDelegateHandle OutOfHealthDelegateHandle;
+	FTimerHandle DeathRagdollTimerHandle;
+	FVector LastDeathHitDirection = FVector::ZeroVector;
+	FVector DeathCameraStartLocation = FVector::ZeroVector;
+	FVector CurrentDeathCameraLocation = FVector::ZeroVector;
+	FQuat DeathCameraStartQuat = FQuat::Identity;
+	FQuat DeathInitialHeadEyeWorldQuat = FQuat::Identity;
+	FQuat CurrentDeathCameraQuat = FQuat::Identity;
+	float CurrentDeathCameraFOV = 90.0f;
+	float DeathCameraElapsedSeconds = 0.0f;
+	bool bLocalDeathPresentationStarted = false;
+	bool bHasDeathCameraHeadBaseline = false;
+	bool bDeathRagdollActive = false;
 };

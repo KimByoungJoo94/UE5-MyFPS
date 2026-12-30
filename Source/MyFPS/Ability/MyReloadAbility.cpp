@@ -28,6 +28,7 @@ UMyReloadAbility::UMyReloadAbility()
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Equipping);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_Firing);
 	ActivationBlockedTags.AddTag(MyGameplayTags::State_Weapon_ThrowingGrenade);
+	ActivationBlockedTags.AddTag(MyGameplayTags::State_Character_Dead);
 }
 
 bool UMyReloadAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
